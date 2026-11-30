@@ -17,6 +17,7 @@ export const useReportsStore = defineStore('reports', {
           id: r.id, reporter: r.reporter, dorm: r.dorm, room: r.room,
           machine: r.machine, kind: kinds[r.issueType] || r.issueType,
           status: statuses[r.status] || r.status,
+          createdAt: r.createdAt,
           time: new Date(typeof r.createdAt === 'string' && !r.createdAt.endsWith('Z') ? `${r.createdAt}Z` : r.createdAt).toLocaleString(), desc: r.description,
           handler: r.handler || '', note: r.note || '',
         }))

@@ -1,32 +1,23 @@
 <script setup>
 import { computed, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import http from '../../api/http'
 import { useMachinesStore } from '../../stores/machines'
 import { useReportsStore } from '../../stores/reports'
+import http from '../../api/http'
 
 const router = useRouter()
 const machinesStore = useMachinesStore()
 const reportsStore = useReportsStore()
-const hours = ref([])
-const machineCycles = ref([])
+const stats = ref({ popularHours: [], machineUsage: [], oldestOpenHours: -1 })
 const statsError = ref('')
 async function loadStats() {
   try {
     const { data } = await http.get('/api/supervisor/stats')
-    hours.value = data.hours
-    machineCycles.value = data.machines
+    stats.value = { popularHours: data.hours || [], machineUsage: data.machines || [] }
     statsError.value = ''
   } catch { statsError.value = '無法取得統計資料' }
 }
 onMounted(() => { machinesStore.loadMachines(); reportsStore.loadReports(); loadStats() })
-
-const machineStatusDefs = [
-  { status: '可用', icon: 'check_circle' },
-  { status: '使用中', icon: 'local_laundry_service' },
-  { status: '待確認', icon: 'schedule' },
-  { status: '維修中', icon: 'build' },
-]
 
 const reportStatusDefs = [
   { status: '未處理', icon: 'warning' },
@@ -43,6 +34,7 @@ const statusColorMap = {
   未處理: 'pending',
   處理中: 'running',
   已完成: 'done',
+  待處理異常: 'pending',
 }
 
 function statusIconClass(status) {
@@ -51,10 +43,15 @@ function statusIconClass(status) {
 
 // 依狀態算出機台數量
 const machineCounts = computed(() => {
-  return machineStatusDefs.map((def) => ({
-    ...def,
-    count: machinesStore.machines.filter((m) => m.status === def.status).length,
-  }))
+  const machines = machinesStore.machines
+  const pending = machines.filter((m) => m.status === '待確認').length
+  const reported = machines.filter((m) => m.status === '待檢查').length
+  return [
+    { status: '待處理異常', icon: 'warning', count: pending + reported, detail: `待確認 ${pending} 台・待檢查 ${reported} 台` },
+    { status: '維修中', icon: 'build', count: machines.filter((m) => m.status === '維修中').length, detail: '暫不提供使用' },
+    { status: '可用', icon: 'check_circle', count: machines.filter((m) => m.status === '可用').length, detail: `共 ${machines.length} 台設備` },
+    { status: '使用中', icon: 'local_laundry_service', count: machines.filter((m) => m.status === '使用中').length, detail: '目前運轉中' },
+  ]
 })
 
 // 依狀態算出回報案件數量
@@ -73,16 +70,34 @@ function goToReports() {
   router.push('/supervisor/reports')
 }
 
-const popularHours = computed(() => hours.value.map((h) => ({ time: String(h.hour).padStart(2, '0'), value: Number(h.cycles) })))
+const popularHours = computed(() => stats.value.popularHours.map((h) => {
+  const hour = Number(h.hour)
+  return { time: `${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00`, value: Number(h.cycles) }
+}).sort((a, b) => b.value - a.value || a.time.localeCompare(b.time)))
 const peakValue = computed(() => Math.max(1, ...popularHours.value.map((h) => h.value)))
-const usageRates = computed(() => machineCycles.value.map((m) => ({ code: m.code, cycles: Number(m.cycles) })))
+const oldestOpenLabel = computed(() => {
+  const open = reportsStore.reports.filter((r) => r.status !== '已完成')
+  if (!open.length) return '目前沒有未結案案件'
+  const oldest = Math.min(...open.map((r) => new Date(typeof r.createdAt === 'string' && !r.createdAt.endsWith('Z') ? `${r.createdAt}Z` : r.createdAt).getTime()))
+  const hours = Math.max(0, Math.floor((Date.now() - oldest) / 3600000))
+  if (!Number.isFinite(hours)) return '未結案時間暫不可用'
+  if (hours < 1) return '最久未結案：未滿 1 小時'
+  if (hours < 24) return `最久未結案：${hours} 小時`
+  return `最久未結案：${Math.floor(hours / 24)} 天 ${hours % 24} 小時`
+})
+
+const usageRates = computed(() => {
+  const rows = stats.value.machineUsage.map((m) => ({ code: m.code, cycles: Number(m.cycles) }))
+  const max = Math.max(1, ...rows.map((m) => m.cycles))
+  return rows.map((m) => ({ ...m, percent: Math.round(m.cycles / max * 100) }))
+})
 </script>
 
 <template>
   <div class="stats-view">
     <div class="page-head">
       <h1>宿舍統計</h1>
-      <p>受指派宿舍・最近七天</p>
+      <p>已指派宿舍・全部洗衣間</p>
       <p v-if="statsError || machinesStore.error || reportsStore.error" role="alert">{{ statsError || machinesStore.error || reportsStore.error }} <button type="button" @click="loadStats(); machinesStore.loadMachines(); reportsStore.loadReports()">重試</button></p>
     </div>
 
@@ -103,6 +118,7 @@ const usageRates = computed(() => machineCycles.value.map((m) => ({ code: m.code
             <span class="stat-label">{{ m.status }}</span><br />
             <span class="stat-number">{{ m.count }}</span>
             <span class="stat-label"> 台</span>
+            <span class="stat-detail">{{ m.detail }}</span>
           </span>
         </button>
       </div>
@@ -110,6 +126,7 @@ const usageRates = computed(() => machineCycles.value.map((m) => ({ code: m.code
 
     <div class="stats-block">
       <h2 class="stats-title">回報案件</h2>
+      <p class="section-caption">{{ oldestOpenLabel }}</p>
       <div class="stats-grid reports">
         <button
           v-for="r in reportCounts"
@@ -134,35 +151,34 @@ const usageRates = computed(() => machineCycles.value.map((m) => ({ code: m.code
       <h2 class="stats-title">使用情形</h2>
       <div class="chart-grid">
         <section class="chart-panel">
-          <h3>熱門時段</h3>
-          <p class="chart-caption">最近七天・啟動次數</p>
-          <div class="popular-chart">
-            <div v-for="h in popularHours" :key="h.time" class="popular-column">
-              <span class="popular-value">{{ h.value }}</span>
-              <div
-                class="popular-bar"
-                :class="{ busy: h.value >= peakValue * 0.82 }"
-                :style="{ height: Math.max(8, (h.value / peakValue) * 100) + '%' }"
-              ></div>
+          <h3>啟動時段分布</h3>
+          <p class="chart-caption">近 7 天・依開始時間統計</p>
+          <div v-if="popularHours.length" class="popular-chart">
+            <div v-for="h in popularHours" :key="h.time" class="popular-row">
               <span class="popular-time">{{ h.time }}</span>
+              <div class="usage-track popular-track" :aria-label="`${h.time} 啟動 ${h.value} 次`">
+                <div class="usage-fill" :class="{ busy: h.value === peakValue }" :style="{ width: (h.value / peakValue) * 100 + '%' }"></div>
+              </div>
+              <strong class="popular-value">{{ h.value }} 次</strong>
             </div>
           </div>
-          <p class="chart-note">依洗衣週期開始時間統計；空白代表尚無紀錄。</p>
+          <p v-else class="empty-chart">近 7 天沒有啟動紀錄</p>
+          <p class="chart-note">依啟動次數由多到少排列；時間以系統資料庫時區計算。啟動次數不代表排隊人數。</p>
         </section>
 
         <section class="chart-panel">
-          <h3>機台啟動次數</h3>
-          <p class="chart-caption">最近七天・依機台統計</p>
+          <h3>機台使用次數</h3>
+          <p class="chart-caption">近 7 天・長條相對於使用次數最多的機台</p>
           <div class="usage-list">
             <div v-for="u in usageRates" :key="u.code" class="usage-row">
               <span class="usage-code">{{ u.code }}</span>
               <div class="usage-track">
-                <div class="usage-fill" :style="{ width: Math.min(100, u.cycles * 10) + '%' }"></div>
+                <div class="usage-fill" :style="{ width: u.percent + '%' }"></div>
               </div>
               <span class="usage-percent">{{ u.cycles }} 次</span>
             </div>
           </div>
-          <p class="chart-note">此處顯示啟動次數，尚未計算時間使用率。</p>
+          <p class="chart-note">依近 7 天已記錄的洗衣啟動次數統計。</p>
         </section>
       </div>
     </div>
@@ -196,6 +212,12 @@ const usageRates = computed(() => machineCycles.value.map((m) => ({ code: m.code
   font-size: 17px;
   color: var(--navy);
   margin: 0 0 12px;
+}
+
+.section-caption {
+  margin: -5px 0 12px;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* 設備狀態 4 格一排 */
@@ -277,6 +299,13 @@ const usageRates = computed(() => machineCycles.value.map((m) => ({ code: m.code
   line-height: 1.15;
 }
 
+.stat-detail {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 /* 兩個圖表並排，左邊（熱門時段）比右邊（使用率）寬一點 */
 .chart-grid {
   display: grid;
@@ -304,47 +333,37 @@ const usageRates = computed(() => machineCycles.value.map((m) => ({ code: m.code
   margin: 3px 0 17px;
 }
 
-/* 長條圖容器，固定高度 175px，8 欄對應 8 個時段 */
 .popular-chart {
-  height: 175px;
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  align-items: end;
-  gap: 10px;
-  border-bottom: 1px solid var(--line);
-  padding: 0 5px;
+  gap: 11px;
 }
 
-.popular-column {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
+.popular-row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 44px;
   align-items: center;
-  justify-content: flex-end;
-  gap: 7px;
+  gap: 10px;
 }
 
 .popular-value {
-  font-size: 10px;
-  color: var(--muted);
+  font-size: 12px;
+  color: var(--navy);
+  text-align: right;
 }
 
-/* 單一根長條，高度用行內樣式動態控制（看 template 的 :style） */
-.popular-bar {
-  width: min(100%, 34px);
-  min-height: 4px;
-  border-radius: 7px 7px 0 0;
-  background: #9ed8ec;
-}
-
-/* 人潮比較多的時段（超過最高值的 82%）顏色加深 */
-.popular-bar.busy {
+.usage-fill.busy {
   background: #56b6d4;
 }
 
 .popular-time {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
+}
+
+.empty-chart {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 20px 0;
 }
 
 .usage-list {
