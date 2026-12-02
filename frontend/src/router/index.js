@@ -114,6 +114,12 @@ const routes = [
         meta: { title: '設備設定' },
       },
       {
+        path: 'monitor',
+        name: 'admin-monitor',
+        component: () => import('../views/admin/MonitorView.vue'),
+        meta: { title: '運作監看' },
+      },
+      {
         path: 'account',
         name: 'admin-account',
         component: () => import('../views/admin/AccountView.vue'),

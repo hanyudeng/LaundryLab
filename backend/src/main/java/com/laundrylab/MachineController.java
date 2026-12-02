@@ -18,7 +18,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api")
 public class MachineController {
     private final JdbcTemplate db;
-    public MachineController(JdbcTemplate db) { this.db = db; }
+    private final CycleCompletionJob completion;
+    public MachineController(JdbcTemplate db, CycleCompletionJob completion) { this.db = db; this.completion = completion; }
 
     @GetMapping("/dormitories")
     public List<Map<String, Object>> dormitories(HttpServletRequest request) {
@@ -40,6 +41,7 @@ public class MachineController {
 
     @GetMapping("/rooms/{roomId}/machines")
     public List<MachineView> machines(@PathVariable long roomId) {
+        completion.completeDueCycles();
         return db.query("""
             SELECT m.machine_id, m.machine_code, m.layout_x, m.layout_y, m.management_status, c.cycle_id,
                    c.cycle_status, c.estimated_end_at,
@@ -56,9 +58,8 @@ public class MachineController {
                 String cycle = rs.getString("cycle_status");
                 boolean hasOpenReport = rs.getBoolean("has_open_report");
                 String status = "MAINTENANCE".equals(management) ? "MAINTENANCE"
-                    : cycle == null ? (hasOpenReport ? "REPORTED" : "AVAILABLE")
-                    : "PENDING_CONFIRMATION".equals(cycle) || !end.isAfter(LocalDateTime.now(ZoneOffset.UTC))
-                        ? "PENDING_CONFIRMATION" : "RUNNING";
+                    : hasOpenReport ? "REPORTED"
+                    : cycle == null ? "AVAILABLE" : "RUNNING";
                 long cycleId = rs.getLong("cycle_id");
                 return new MachineView(rs.getLong("machine_id"), rs.getString("machine_code"), status,
                     cycleId == 0 ? null : cycleId,

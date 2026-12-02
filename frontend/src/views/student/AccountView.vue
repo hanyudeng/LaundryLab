@@ -46,22 +46,6 @@ async function handleLogout() {
         </div>
       </div>
 
-      <button type="button" class="account-row" @click="router.push('/student/reminders')">
-        <span class="row-label">
-          <span class="material-symbols-outlined row-icon">history</span>
-          訂閱紀錄
-        </span>
-        <span>›</span>
-      </button>
-
-      <button type="button" class="account-row" @click="router.push('/student/reports')">
-        <span class="row-label">
-          <span class="material-symbols-outlined row-icon">warning</span>
-          問題回報
-        </span>
-        <span>›</span>
-      </button>
-
       <button type="button" class="account-row" @click="showLine = !showLine; loadLine()">
         <span class="row-label">
           <span class="material-symbols-outlined row-icon">notifications</span>

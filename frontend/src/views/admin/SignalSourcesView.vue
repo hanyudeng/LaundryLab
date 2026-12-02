@@ -1,5 +1,6 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { signalTime } from '../../utils/signalTime'
 import http from '../../api/http'
 
 const machines = ref([])
@@ -9,16 +10,19 @@ const notice = ref('')
 const savingId = ref(null)
 const testingId = ref(null)
 
-async function load() {
-  loading.value = true
+async function load(silent = false) {
+  if (!silent) loading.value = true
   error.value = ''
   try {
     const { data } = await http.get('/api/admin/machines/signal-sources')
-    machines.value = data.map(machine => ({ ...machine, selectedSource: machine.source, reason: '' }))
+    machines.value = data.map(machine => {
+      const previous = machines.value.find(item => item.id === machine.id)
+      return { ...machine, selectedSource: previous?.selectedSource ?? machine.source, reason: previous?.reason ?? '' }
+    })
   } catch (e) {
     error.value = e.response?.status === 401 ? '登入已過期，請重新登入' : '無法載入機台訊號來源'
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -54,7 +58,10 @@ async function sendTest(machine, type) {
     if (data.processStatus !== 'ACCEPTED') {
       error.value = data.reason === 'CYCLE_ALREADY_ACTIVE'
         ? '這台機器已有進行中的洗衣流程'
-        : data.reason === 'NO_ACTIVE_CYCLE' ? '這台機器目前沒有進行中的洗衣流程' : `訊號遭拒絕：${data.reason}`
+        : data.reason === 'NO_ACTIVE_CYCLE' ? '這台機器目前沒有進行中的洗衣流程'
+        : data.reason === 'OPEN_ISSUE_REPORT' ? '這台機器有未結案回報，請先檢查並結案'
+        : data.reason === 'MACHINE_IN_MAINTENANCE' ? '這台機器維修中，請先解除維修'
+        : `訊號遭拒絕：${data.reason}`
       return
     }
     notice.value = type === 'START'
@@ -68,7 +75,12 @@ async function sendTest(machine, type) {
   }
 }
 
-onMounted(load)
+let refreshTimer
+onMounted(() => {
+  load()
+  refreshTimer = window.setInterval(() => { if (!document.hidden && !testingId.value && !savingId.value) load(true) }, 5000)
+})
+onUnmounted(() => window.clearInterval(refreshTimer))
 </script>
 
 <template>
@@ -91,7 +103,7 @@ onMounted(load)
           <span v-if="!machine.active" class="inactive">已停用</span>
         </div>
         <p>{{ machine.dormitoryName }} · {{ machine.roomName }}</p>
-        <p class="last-signal">最後接收：{{ machine.lastSignalAt ? new Date(machine.lastSignalAt).toLocaleString('zh-TW') : '尚無訊號' }}</p>
+        <p class="last-signal">最後訊號<br><time>{{ signalTime(machine.lastSignalAt) }}</time></p>
         <label :for="`source-${machine.id}`">訊號來源</label>
         <select :id="`source-${machine.id}`" v-model="machine.selectedSource">
           <option value="TEST_PAGE">測試頁面（模擬）</option>
@@ -105,7 +117,9 @@ onMounted(load)
           </button>
         </template>
         <div v-if="machine.source === 'TEST_PAGE' && machine.active" class="test-actions">
-          <button v-if="!machine.cycleStatus" type="button" :disabled="testingId === machine.id" @click="sendTest(machine, 'START')">開始測試洗衣</button>
+          <p v-if="!machine.cycleStatus && machine.hasOpenReport" class="block-note">有未結案回報，檢查並結案後才能開始洗衣。</p>
+          <p v-else-if="!machine.cycleStatus && machine.managementStatus === 'MAINTENANCE'" class="block-note">設備維修中，解除維修後才能開始洗衣。</p>
+          <button v-if="!machine.cycleStatus" type="button" :disabled="testingId === machine.id || machine.hasOpenReport || machine.managementStatus === 'MAINTENANCE'" @click="sendTest(machine, 'START')">開始測試洗衣</button>
           <button v-else type="button" class="finish" :disabled="testingId === machine.id" @click="sendTest(machine, 'COMPLETE')">結束測試洗衣</button>
         </div>
       </article>
@@ -124,6 +138,7 @@ h1 { color: var(--navy); font-size: 25px; margin: 0; }
 .machine-title { display: flex; align-items: center; gap: 10px; color: var(--navy); }
 .inactive { color: var(--red); font-size: 12px; }
 .last-signal { margin-bottom: 6px !important; }
+.last-signal time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 label { font-size: 13px; font-weight: 600; color: var(--text); }
 select, input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; font: inherit; color: var(--text); }
 button { padding: 10px 14px; border: 0; border-radius: 9px; background: var(--navy); color: #fff; font: inherit; cursor: pointer; }
@@ -132,6 +147,7 @@ button:disabled { opacity: .6; cursor: wait; }
 .error { color: var(--red); }
 .notice { color: #166534; }
 .empty { color: var(--muted); }
+.block-note { color: var(--red) !important; margin: 0 0 8px !important; }
 .test-actions { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
 .test-actions button { width: 100%; }
 .test-actions .finish { background: #466077; }

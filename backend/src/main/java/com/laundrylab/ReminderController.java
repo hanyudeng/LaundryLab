@@ -43,6 +43,12 @@ public class ReminderController {
         if (linked == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "請先綁定並追蹤 LINE 官方帳號");
         Integer active = db.queryForObject("SELECT COUNT(*) FROM wash_cycle WHERE cycle_id = ? AND cycle_status IN ('RUNNING','PENDING_CONFIRMATION')", Integer.class, cycleId);
         if (active == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cycle no longer active");
+        Integer blocked = db.queryForObject("""
+            SELECT COUNT(*) FROM wash_cycle c JOIN machine m ON m.machine_id = c.machine_id
+            WHERE c.cycle_id = ? AND (m.management_status = 'MAINTENANCE' OR EXISTS
+                (SELECT 1 FROM issue_report i WHERE i.machine_id = m.machine_id AND i.status IN ('OPEN','IN_PROGRESS')))
+            """, Integer.class, cycleId);
+        if (blocked > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Machine requires inspection");
         db.update("INSERT INTO reminder_subscription (user_id, cycle_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE status = 'ACTIVE', cancelled_at = NULL", user, cycleId);
         db.update("UPDATE notification_log n JOIN reminder_subscription s ON s.subscription_id = n.subscription_id SET n.send_status = 'PENDING' WHERE s.user_id = ? AND s.cycle_id = ? AND n.send_status = 'CANCELLED' AND n.attempt_count = 0", user, cycleId);
         return Map.of("status", "ACTIVE");

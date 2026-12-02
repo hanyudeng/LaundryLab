@@ -171,7 +171,7 @@ fi
 
 if [[ "$line_configured" == true ]]; then
   LINE_CHANNEL_ID="$LINE_CHANNEL_ID" LINE_TOKEN_KEYCHAIN_SERVICE="$LINE_TOKEN_KEYCHAIN_SERVICE" LINE_CHANNEL_ACCESS_TOKEN="$line_token" \
-    "$ROOT/start-line-tunnel.sh"
+    "$ROOT/start-line-tunnel.sh" || echo "LINE Webhook 測試入口啟動失敗；網站仍可使用，請檢查網路後重試入口。" >&2
 fi
 unset line_token
 

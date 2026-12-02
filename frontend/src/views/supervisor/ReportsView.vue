@@ -151,6 +151,8 @@ async function handleUpdate() {
             <dd>{{ activeReport.kind }}</dd>
             <dt>原始說明</dt>
             <dd>{{ activeReport.desc }}</dd>
+            <dt v-if="activeReport.hasPhoto">照片</dt>
+            <dd v-if="activeReport.hasPhoto"><img class="report-photo" :src="`/api/reports/${activeReport.id}/photo`" alt="問題回報照片" /></dd>
             <dt>回報時間</dt>
             <dd>{{ activeReport.time }}</dd>
           </dl>
@@ -187,6 +189,7 @@ async function handleUpdate() {
 </template>
 
 <style scoped>
+.report-photo { display: block; max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 10px; margin-top: 10px; }
 .page-head {
   display: flex;
   align-items: center;

@@ -1,23 +1,24 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import FloorPlan from '../../components/FloorPlan.vue'
+import MobileFloorOverview from '../../components/MobileFloorOverview.vue'
 import { useMachinesStore } from '../../stores/machines'
 import { useCountdown } from '../../composables/useCountdown'
 
 const machinesStore = useMachinesStore()
+const { now } = useCountdown()
 let refreshTimer
 onMounted(() => {
   machinesStore.loadMachines()
-  refreshTimer = window.setInterval(() => { if (!document.hidden) machinesStore.loadMachines(true) }, 30000)
+  refreshTimer = window.setInterval(() => { if (!document.hidden) machinesStore.loadMachines(true) }, 5000)
 })
 onUnmounted(() => window.clearInterval(refreshTimer))
-const { now } = useCountdown()
 
 const dorms = computed(() => ['全部宿舍', ...machinesStore.dormitories.map((d) => d.name)])
 const rooms = computed(() => ['全部洗衣間', ...machinesStore.rooms
   .filter((r) => selectedDorm.value === '全部宿舍' || machinesStore.dormitories.find((d) => d.id === r.dormitoryId)?.name === selectedDorm.value)
   .map((r) => r.name)])
-const statusList = ['全部', '可用', '使用中', '待確認', '待檢查', '維修中']
+const statusList = ['全部', '可用', '使用中', '待檢查', '維修中']
 
 const selectedDorm = ref('全部宿舍')
 const selectedRoom = ref('全部洗衣間')
@@ -33,16 +34,11 @@ async function toggleMaintenance(machine) {
 
 // 根據狀態決定卡片上要顯示的說明文字，跟學生端同一套邏輯
 function detailText(m) {
-  if (m.status === '使用中') {
-    const remain = Math.max(0, m.end - now.value)
-    const mm = Math.floor(remain / 60000)
-    const ss = Math.floor((remain % 60000) / 1000)
-    return `剩餘時間：約 ${mm}:${String(ss).padStart(2, '0')}`
-  }
-  if (m.status === '待確認') return `最後訊號：${m.signal}`
-  if (m.status === '維修中') return '設備維修中'
-  if (m.status === '待檢查') return '已有問題回報，請檢查處理'
-  return '空間中，可立即使用'
+  if (m.status !== '使用中' || !m.end) return ''
+  const remain = Math.max(0, m.end - now.value)
+  const mm = Math.floor(remain / 60000)
+  const ss = Math.floor((remain % 60000) / 1000)
+  return `剩餘時間：約 ${mm}:${String(ss).padStart(2, '0')}`
 }
 
 // 套用篩選條件（含搜尋機台編號）、排序後的機台清單
@@ -90,9 +86,19 @@ const floorPlans = computed(() => machinesStore.rooms
 
     <p v-if="machinesStore.error || actionError" role="alert">{{ machinesStore.error || actionError }} <button type="button" @click="machinesStore.loadMachines()">重試</button></p>
     <p v-else-if="machinesStore.loading" role="status">載入設備中…</p>
-    <div v-else class="floor-plans">
+    <template v-else>
+      <MobileFloorOverview :rooms="floorPlans" :active-status="activeStatus" :search-text="searchText">
+        <template #action="{ machine }">
+            <button type="button" class="icon-action" :class="{ release: machine.status === '維修中' }"
+              :aria-label="machine.status === '維修中' ? '解除維修' : '設為維修中'" @click="toggleMaintenance(machine)">
+              <span class="material-symbols-outlined">build</span>
+            </button>
+        </template>
+      </MobileFloorOverview>
+      <div class="floor-plans">
       <section v-for="room in floorPlans" :key="room.id" class="floor-section">
         <h2>{{ room.dorm }} · {{ room.name }}</h2>
+        <p class="map-hint">↔ 左右滑動平面圖，查看所有機台位置</p>
         <FloorPlan :machines="room.machines" :entrance-side="room.entranceSide" :active-status="activeStatus" :search-text="searchText">
           <template #action="{ machine }">
             <button type="button" class="icon-action" :class="{ release: machine.status === '維修中' }"
@@ -104,6 +110,7 @@ const floorPlans = computed(() => machinesStore.rooms
       </section>
       <p v-if="floorPlans.length === 0" class="empty">這個宿舍目前沒有洗衣間</p>
     </div>
+    </template>
 
     <p class="hint">設備狀態會依現場訊號更新。</p>
   </div>
@@ -195,7 +202,14 @@ const floorPlans = computed(() => machinesStore.rooms
   border-color: var(--navy);
 }
 
-.floor-plans { display: grid; gap: 24px; }
+.floor-plans { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
+.equipment-view, .floor-section { min-width: 0; max-width: 100%; }
+.map-hint { display: none; color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+@media (max-width: 700px) {
+  .floor-plans { display: none; }
+  .selectors { width: 100%; }
+  .select { max-width: 100%; }
+}
 .floor-section h2 { color: var(--navy); font-size: 18px; margin: 0 0 10px; }
 
 .empty {
@@ -219,8 +233,8 @@ const floorPlans = computed(() => machinesStore.rooms
 
 /* 維修切換按鈕，預設灰色外框 */
 .icon-action {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #fff;

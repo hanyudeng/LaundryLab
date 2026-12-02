@@ -82,7 +82,7 @@ export const useMachinesStore = defineStore('machines', {
         await this.loadReminders()
       } catch (error) {
         this.reminderError = error.response?.status === 409
-          ? '請先到個人設定綁定並追蹤 LINE 官方帳號' : '提醒設定失敗，請稍後重試'
+          ? '請確認 LINE 已綁定，且機台沒有待處理問題或維修狀態' : '提醒設定失敗，請稍後重試'
       }
     },
     // 舍監維修操作由後端檢查指派範圍並留存稽核紀錄。

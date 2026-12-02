@@ -1,9 +1,14 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useFacilitiesStore } from '../../stores/facilities'
 
 const facilitiesStore = useFacilitiesStore()
-onMounted(() => facilitiesStore.load())
+let refreshTimer
+onMounted(() => {
+  facilitiesStore.load()
+  refreshTimer = window.setInterval(() => { if (!document.hidden && !selectionMode.value && !editingItem.value && !showAddMachineModal.value && !showBatchConfirmModal.value) facilitiesStore.load() }, 5000)
+})
+onUnmounted(() => window.clearInterval(refreshTimer))
 const actionError = ref('')
 
 // 搜尋機台編號、依宿舍/洗衣間篩選、啟用狀態篩選
@@ -19,6 +24,8 @@ function roomsOf(dormitoryId) {
 function roomOf(roomId) {
   return facilitiesStore.rooms.find((r) => r.id === roomId) || null
 }
+
+const operationLabels = { AVAILABLE: '可用', RUNNING: '使用中', MAINTENANCE: '維修中', REPORTED: '待檢查' }
 
 function matchesStatus(item) {
   if (statusFilter.value === '啟用中') return item.isActive
@@ -513,6 +520,9 @@ async function submitEdit() {
                 <span class="status-badge" :class="{ active: m.isActive }">
                   {{ m.isActive ? '啟用中' : '已停用' }}
                 </span>
+                <span v-if="m.isActive" class="operation-badge" :class="m.operationStatus?.toLowerCase()">
+                  {{ operationLabels[m.operationStatus] || '可用' }}
+                </span>
               </div>
               <div class="row-actions">
                 <button type="button" class="icon-btn" @click="openEditMachine(m)">
@@ -930,6 +940,11 @@ async function submitEdit() {
   color: var(--green);
 }
 
+.operation-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.operation-badge.available { background: #e6f5ef; color: var(--green); }
+.operation-badge.running { background: #e7f1fb; color: #286da7; }
+.operation-badge.maintenance { background: #fcebec; color: var(--red); }
+.operation-badge.reported { background: #fff0e8; color: #ac4d22; }
 .status-badge.small {
   padding: 1px 7px;
 }

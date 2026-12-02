@@ -20,7 +20,9 @@ export const useFacilitiesStore = defineStore('facilities', {
       await this.load()
     },
     async update(type, id, payload) {
-      await http.put(`/api/admin/facilities/${type}/${id}`, payload)
+      const reason = window.prompt('請填寫變更原因')?.trim()
+      if (!reason) throw new Error('需要填寫原因')
+      await http.put(`/api/admin/facilities/${type}/${id}`, { ...payload, reason })
       await this.load()
     },
     addDormitory(name) { return this.create('dormitories', { name }) },

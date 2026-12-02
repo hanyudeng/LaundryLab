@@ -19,7 +19,7 @@ export const useReportsStore = defineStore('reports', {
           status: statuses[r.status] || r.status,
           createdAt: r.createdAt,
           time: new Date(typeof r.createdAt === 'string' && !r.createdAt.endsWith('Z') ? `${r.createdAt}Z` : r.createdAt).toLocaleString(), desc: r.description,
-          handler: r.handler || '', note: r.note || '',
+          handler: r.handler || '', note: r.note || '', hasPhoto: !!r.hasPhoto,
         }))
       } catch {
         this.error = '無法取得回報資料'
@@ -27,8 +27,13 @@ export const useReportsStore = defineStore('reports', {
         this.loading = false
       }
     },
-    async addReport(report) {
-      await http.post('/api/reports', report)
+    async addReport(report, photo) {
+      const { data } = await http.post('/api/reports', report)
+      if (photo) {
+        const form = new FormData()
+        form.append('photo', photo)
+        await http.post(`/api/reports/${data.id}/photo`, form)
+      }
       await this.loadReports()
     },
     async updateReport(id, { status, note }) {

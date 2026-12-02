@@ -7,6 +7,7 @@ const props = defineProps({
   entranceSide: { type: String, default: 'RIGHT' },
   activeStatus: { type: String, default: '全部' },
   searchText: { type: String, default: '' },
+  showSignal: { type: Boolean, default: true },
 })
 
 const placed = computed(() => [...props.machines].sort((a, b) => a.id - b.id).map((machine, index) => ({
@@ -21,13 +22,13 @@ const planHeight = computed(() => placed.value.some((m) => m.y > 85) ? '660px' :
 </script>
 
 <template>
-  <div class="plan-scroll">
+  <div class="plan-scroll" role="region" tabindex="0" aria-label="洗衣間平面圖，左右滑動查看所有機台">
     <div class="floor-plan" :style="{ height: planHeight }" role="group" aria-label="洗衣間機台位置圖">
       <div class="windows"><span>窗戶</span><span>窗戶</span></div>
       <div class="entrance" :class="entranceSide.toLowerCase()"><span>入口</span></div>
       <div v-for="machine in placed" v-show="!machine.muted" :key="machine.id" class="machine-slot"
         :style="{ left: machine.x + '%', top: machine.y + '%' }">
-        <MachineCard :machine="machine">
+        <MachineCard :machine="machine" :show-signal="showSignal">
           <template #action><slot name="action" :machine="machine" /></template>
         </MachineCard>
       </div>
@@ -36,7 +37,8 @@ const planHeight = computed(() => placed.value.some((m) => m.y > 85) ? '660px' :
 </template>
 
 <style scoped>
-.plan-scroll { overflow-x: auto; padding-bottom: 4px; }
+.plan-scroll { width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding-bottom: 8px; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.plan-scroll:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
 .floor-plan { position: relative; min-width: 980px; border: 3px solid #9eb9c8; border-radius: 18px; background: #f7fbfd; box-shadow: var(--shadow); }
 .windows { position: absolute; top: -3px; left: 12%; right: 20%; display: flex; justify-content: space-between; pointer-events: none; }
 .windows span { width: 145px; text-align: center; background: #e8f7fb; border: 2px solid #84bfcf; border-top: 0; border-radius: 0 0 9px 9px; color: #366277; font-size: 13px; padding: 4px; }

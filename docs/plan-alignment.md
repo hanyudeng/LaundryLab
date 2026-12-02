@@ -1,17 +1,17 @@
 # LaundryLab implementation against the 2026-10-28 project plan
 
-Source: `洗衣管理系統_最新計劃書.pdf` (42 pages). This file records the implementation target; it does not replace the plan.
+Source: `洗衣管理系統_最新計劃書_修訂版.pdf` (43 pages, including the revision page, maintained outside this source repository). The first page supersedes conflicting rules in the original plan.
 
 ## Product rules
 
 - Roles: student, dorm supervisor, and system administrator. The backend must enforce role and assigned-dormitory access.
 - Students verify ownership of a school email address once. A revocable, expiring session persists across browser restarts.
-- Machine status comes from validated START, COMPLETE, and FAULT signals. An elapsed estimate without COMPLETE is pending confirmation, not available.
+- Machine status comes from validated START, COMPLETE, and FAULT signals. An elapsed estimate ends the cycle and marks the machine available, as specified by the revision page.
 - A student may subscribe to several active cycles; several students may subscribe to the same cycle. A subscription grants no reservation or queue position.
-- A linked and following LINE account is required for reminders. Send one five-minute warning and one estimated-completion notice per subscription and cycle. Late subscriptions with under five minutes remaining receive the warning immediately. Cancellation or unlinking stops pending sends.
+- A linked and following LINE account is required for reminders. Send one five-minute warning per subscription and cycle. Late subscriptions with under five minutes remaining receive the warning immediately. Cancellation or unlinking stops pending sends.
 - Reminders indicate estimates. LINE API acceptance does not prove delivery or reading.
 - Supervisors handle only assigned dormitories. Manual changes require an audit record and a reason.
-- Demo signals and demo data must be visibly identified in the UI.
+- Demo signals and demo data must be visibly identified in the UI. Student equipment cards omit last signal time; supervisor and administrator views retain it.
 
 ## Current implementation gap
 

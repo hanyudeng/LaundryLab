@@ -6,6 +6,7 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,7 +31,7 @@ public class ReportController {
         String base = """
             SELECT i.report_id AS id, i.reporter_id AS reporterId, u.email AS reporter,
                    d.name AS dorm, r.name AS room, m.machine_code AS machine,
-                   i.issue_type AS issueType, i.description, i.status,
+                   i.issue_type AS issueType, i.description, i.photo_path IS NOT NULL AS hasPhoto, i.status,
                    i.created_at AS createdAt, i.resolution AS note, h.email AS handler
             FROM issue_report i JOIN user_account u ON u.user_id = i.reporter_id
             JOIN machine m ON m.machine_id = i.machine_id
@@ -46,14 +47,16 @@ public class ReportController {
     }
 
     @PostMapping
+    @Transactional
     public Map<String, Object> create(@RequestBody NewReport input, HttpServletRequest request) {
         var user = (AuthController.User) request.getAttribute("authUser");
         if (!user.role().equals("STUDENT")) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         if (input.description() == null || input.description().isBlank() || input.description().length() > 5000
                 || input.issueType() == null || !java.util.Set.of("FAULT", "STATUS_MISMATCH", "OTHER").contains(input.issueType()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid report");
-        Integer exists = db.queryForObject("SELECT COUNT(*) FROM machine WHERE machine_id = ? AND is_active = TRUE", Integer.class, input.machineId());
-        if (exists == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Machine not found");
+        Long machine = db.query("SELECT machine_id FROM machine WHERE machine_id = ? AND is_active = TRUE FOR UPDATE",
+            rs -> rs.next() ? rs.getLong(1) : null, input.machineId());
+        if (machine == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Machine not found");
         var key = new GeneratedKeyHolder();
         db.update(connection -> {
             var statement = connection.prepareStatement(

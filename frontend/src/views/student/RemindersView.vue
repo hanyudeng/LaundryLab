@@ -5,19 +5,16 @@ import { useMachinesStore } from '../../stores/machines'
 import { useCountdown } from '../../composables/useCountdown'
 
 const machinesStore = useMachinesStore()
-onMounted(() => { machinesStore.loadMachines(); machinesStore.loadReminders() })
 const { now } = useCountdown()
+onMounted(() => { machinesStore.loadMachines(); machinesStore.loadReminders() })
 
 // 根據狀態決定卡片上要顯示的說明文字，跟設備總覽同一套邏輯
 function detailText(m) {
-  if (m.status === '使用中') {
-    const remain = Math.max(0, m.end - now.value)
-    const mm = Math.floor(remain / 60000)
-    const ss = Math.floor((remain % 60000) / 1000)
-    return `剩餘時間：約 ${mm}:${String(ss).padStart(2, '0')}`
-  }
-  if (m.status === '待確認') return `最後訊號：${m.signal}`
-  return ''
+  if (m.status !== '使用中' || !m.end) return ''
+  const remain = Math.max(0, m.end - now.value)
+  const mm = Math.floor(remain / 60000)
+  const ss = Math.floor((remain % 60000) / 1000)
+  return `剩餘時間：約 ${mm}:${String(ss).padStart(2, '0')}`
 }
 
 // 只留下「已訂閱」的機台
@@ -41,6 +38,7 @@ const subscribedMachines = computed(() => {
 
     <div class="machine-list">
       <MachineCard
+  :show-signal="false"
   v-for="m in subscribedMachines"
   :key="m.code"
   :machine="m"

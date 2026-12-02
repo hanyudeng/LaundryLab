@@ -19,6 +19,7 @@ const room = ref('')
 const machine = ref('')
 const kind = ref('')
 const desc = ref('')
+const photo = ref(null)
 const submitError = ref('')
 
 // 根據選的宿舍/洗衣間，算出下一層下拉選單可以選的選項
@@ -46,6 +47,7 @@ function validate() {
   if (!machine.value) next.machine = '請選擇洗衣機'
   if (!kind.value) next.kind = '請選擇問題類型'
   if (!desc.value.trim()) next.desc = '請填寫問題說明'
+  if (photo.value && (!['image/jpeg', 'image/png'].includes(photo.value.type) || photo.value.size > 3 * 1024 * 1024)) next.photo = '請選擇 3 MB 以下的 JPEG 或 PNG 圖片'
   errors.value = next
   return Object.keys(next).length === 0
 }
@@ -55,7 +57,7 @@ async function handleSubmit() {
   try {
     await reportsStore.addReport({ machineId: Number(machine.value), issueType: {
       '設備故障': 'FAULT', '狀態顯示錯誤': 'STATUS_MISMATCH', '其他': 'OTHER',
-    }[kind.value], description: desc.value.trim() })
+    }[kind.value], description: desc.value.trim() }, photo.value)
     router.push('/student/reports')
   } catch {
     submitError.value = '送出失敗，請稍後重試'
@@ -104,6 +106,10 @@ async function handleSubmit() {
       <label for="desc">問題說明</label>
       <textarea id="desc" v-model="desc" placeholder="請簡單描述遇到的狀況"></textarea>
       <p v-if="errors.desc" class="field-error">⚠ {{ errors.desc }}</p>
+
+      <label for="photo">問題照片（選填，JPEG／PNG，最多 3 MB）</label>
+      <input id="photo" type="file" accept="image/jpeg,image/png" @change="photo = $event.target.files?.[0] || null" />
+      <p v-if="errors.photo" class="field-error">⚠ {{ errors.photo }}</p>
 
       <p v-if="machinesStore.error" role="alert">{{ machinesStore.error }}</p>
       <p v-if="submitError" role="alert">{{ submitError }}</p>

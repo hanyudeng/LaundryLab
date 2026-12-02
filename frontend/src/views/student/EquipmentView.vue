@@ -1,24 +1,25 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import FloorPlan from '../../components/FloorPlan.vue'
+import MobileFloorOverview from '../../components/MobileFloorOverview.vue'
 import { useMachinesStore } from '../../stores/machines'
 import { useCountdown } from '../../composables/useCountdown'
 
 const machinesStore = useMachinesStore()
+const { now } = useCountdown()
 let refreshTimer
 onMounted(() => {
   machinesStore.loadMachines()
-  refreshTimer = window.setInterval(() => { if (!document.hidden) machinesStore.loadMachines(true) }, 30000)
+  refreshTimer = window.setInterval(() => { if (!document.hidden) machinesStore.loadMachines(true) }, 5000)
   machinesStore.loadReminders()
 })
 onUnmounted(() => window.clearInterval(refreshTimer))
-const { now } = useCountdown()
 // 下拉選單、篩選 chip 的選項
 const dorms = computed(() => ['全部宿舍', ...machinesStore.dormitories.map((d) => d.name)])
 const rooms = computed(() => ['全部洗衣間', ...machinesStore.rooms
   .filter((r) => selectedDorm.value === '全部宿舍' || machinesStore.dormitories.find((d) => d.id === r.dormitoryId)?.name === selectedDorm.value)
   .map((r) => r.name)])
-const statusList = ['全部', '可用', '使用中', '待確認', '待檢查', '維修中']
+const statusList = ['全部', '可用', '使用中', '待檢查', '維修中']
 
 // 目前選到的篩選條件
 const selectedDorm = ref('全部宿舍')
@@ -29,16 +30,11 @@ const activeStatus = ref('全部')
 
 // 根據狀態決定卡片上要顯示的說明文字
 function detailText(m) {
-  if (m.status === '使用中') {
-    const remain = Math.max(0, m.end - now.value)
-    const mm = Math.floor(remain / 60000)
-    const ss = Math.floor((remain % 60000) / 1000)
-    return `剩餘時間：約 ${mm}:${String(ss).padStart(2, '0')}`
-  }
-  if (m.status === '待確認') return `最後訊號：${m.signal}`
-  if (m.status === '維修中') return '設備維修中'
-  if (m.status === '待檢查') return '已有問題回報，請等候檢查'
-  return '空間中，可立即使用'
+  if (m.status !== '使用中' || !m.end) return ''
+  const remain = Math.max(0, m.end - now.value)
+  const mm = Math.floor(remain / 60000)
+  const ss = Math.floor((remain % 60000) / 1000)
+  return `剩餘時間：約 ${mm}:${String(ss).padStart(2, '0')}`
 }
 
 // 套用篩選條件、加上顯示用的欄位、排序後的機台清單
@@ -81,11 +77,21 @@ const floorPlans = computed(() => machinesStore.rooms
 
     <p v-if="machinesStore.error" role="alert">{{ machinesStore.error }} <button type="button" @click="machinesStore.loadMachines()">重試</button></p>
     <p v-if="machinesStore.reminderError" role="alert">{{ machinesStore.reminderError }}</p>
-    <p v-else-if="machinesStore.loading" role="status">載入設備中…</p>
-    <div v-else class="floor-plans">
+    <p v-if="machinesStore.loading" role="status">載入設備中…</p>
+    <template v-else>
+      <MobileFloorOverview :rooms="floorPlans" :active-status="activeStatus" :show-signal="false">
+        <template #action="{ machine }">
+            <button v-if="machine.bell !== null" type="button" class="bell" :class="{ on: machine.bell }"
+              :aria-label="machine.bell ? '取消訂閱提醒' : '訂閱提醒'" @click="machinesStore.toggleBell(machine.cycleId)">
+              <span class="material-symbols-outlined">{{ machine.bell ? 'notifications_active' : 'notifications_off' }}</span>
+            </button>
+        </template>
+      </MobileFloorOverview>
+      <div class="floor-plans">
       <section v-for="room in floorPlans" :key="room.id" class="floor-section">
         <h2>{{ room.dorm }} · {{ room.name }}</h2>
-        <FloorPlan :machines="room.machines" :entrance-side="room.entranceSide" :active-status="activeStatus">
+        <p class="map-hint">↔ 左右滑動平面圖，查看所有機台位置</p>
+        <FloorPlan :show-signal="false" :machines="room.machines" :entrance-side="room.entranceSide" :active-status="activeStatus">
           <template #action="{ machine }">
             <button v-if="machine.bell !== null" type="button" class="bell" :class="{ on: machine.bell }"
               :aria-label="machine.bell ? '取消訂閱提醒' : '訂閱提醒'" @click="machinesStore.toggleBell(machine.cycleId)">
@@ -96,6 +102,7 @@ const floorPlans = computed(() => machinesStore.rooms
       </section>
       <p v-if="floorPlans.length === 0" class="empty">這個宿舍目前沒有洗衣間</p>
     </div>
+    </template>
 
     <p class="hint">ⓘ 可用狀態僅供參考，實際仍以現場為準</p>
   </div>
@@ -161,7 +168,14 @@ const floorPlans = computed(() => machinesStore.rooms
 
 
 /* 每個樓層保留自己的固定平面圖 */
-.floor-plans { display: grid; gap: 24px; }
+.floor-plans { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
+.equipment-view, .floor-section { min-width: 0; max-width: 100%; }
+.map-hint { display: none; color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+@media (max-width: 700px) {
+  .floor-plans { display: none; }
+  .selectors { width: 100%; }
+  .select { max-width: 100%; }
+}
 .floor-section h2 { color: var(--navy); font-size: 18px; margin: 0 0 10px; }
 
 /* 沒有符合條件時顯示的提示 */
@@ -190,6 +204,8 @@ const floorPlans = computed(() => machinesStore.rooms
   background: transparent;
   color: #7790a5;
   cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
   padding: 8px;
   display: grid;
   place-items: center;

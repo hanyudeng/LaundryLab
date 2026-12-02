@@ -99,6 +99,7 @@ function stepNotes(report) {
             </div>
           </div>
           <div class="report-meta">問題說明：{{ r.desc }}</div>
+          <img v-if="r.hasPhoto" class="report-photo" :src="`/api/reports/${r.id}/photo`" alt="問題回報照片" loading="lazy" />
         </div>
       </article>
 
@@ -108,6 +109,7 @@ function stepNotes(report) {
 </template>
 
 <style scoped>
+.report-photo { display: block; max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 10px; margin-top: 10px; }
 /* 標題跟新增按鈕的排版 */
 .page-head {
   display: flex;

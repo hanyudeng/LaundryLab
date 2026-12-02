@@ -21,16 +21,22 @@ import org.springframework.web.server.ResponseStatusException;
 public class AdminController {
     private final JdbcTemplate db;
     private final SignalController signals;
-    public AdminController(JdbcTemplate db, SignalController signals) { this.db = db; this.signals = signals; }
+    private final CycleCompletionJob completion;
+    public AdminController(JdbcTemplate db, SignalController signals, CycleCompletionJob completion) { this.db = db; this.signals = signals; this.completion = completion; }
 
-    public record RoleChange(String role) {}
+    public record RoleChange(String role, String reason) {}
+    public record ReasonChange(String reason) {}
     public record SignalSourceChange(String source, String reason) {}
 
     @GetMapping("/machines/signal-sources")
     public java.util.List<Map<String, Object>> signalSources() {
+        completion.completeDueCycles();
         return db.queryForList("""
             SELECT m.machine_id AS id, m.machine_code AS machineCode,
                    m.signal_source AS source, m.is_active AS active,
+                   m.management_status AS managementStatus,
+                   EXISTS (SELECT 1 FROM issue_report i WHERE i.machine_id = m.machine_id
+                           AND i.status IN ('OPEN','IN_PROGRESS')) AS hasOpenReport,
                    (SELECT c.cycle_status FROM wash_cycle c WHERE c.machine_id = m.machine_id
                     AND c.cycle_status IN ('RUNNING','PENDING_CONFIRMATION') LIMIT 1) AS cycleStatus,
                    r.name AS roomName, d.name AS dormitoryName,
@@ -92,6 +98,7 @@ public class AdminController {
     @Transactional
     public Map<String, String> changeRole(@PathVariable long userId, @RequestBody RoleChange input,
             HttpServletRequest request) {
+        requireReason(input.reason());
         long actorId = ((AuthController.User) request.getAttribute("authUser")).id();
         if (actorId == userId || input.role() == null
                 || !java.util.Set.of("STUDENT", "SUPERVISOR").contains(input.role()))
@@ -105,37 +112,44 @@ public class AdminController {
             db.update("UPDATE dorm_supervisor_assignment SET is_active = FALSE WHERE supervisor_id = ?", userId);
         db.update("UPDATE login_session SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
             LocalDateTime.now(ZoneOffset.UTC), userId);
-        db.update("INSERT INTO audit_log (actor_id, target_type, target_id, action, before_value, after_value) VALUES (?, 'USER', ?, 'CHANGE_ROLE', ?, ?)",
-            actorId, userId, "{\"role\":\"" + before + "\"}", "{\"role\":\"" + input.role() + "\"}");
+        db.update("INSERT INTO audit_log (actor_id, target_type, target_id, action, before_value, after_value, reason) VALUES (?, 'USER', ?, 'CHANGE_ROLE', ?, ?, ?)",
+            actorId, userId, "{\"role\":\"" + before + "\"}", "{\"role\":\"" + input.role() + "\"}", input.reason().trim());
         return Map.of("role", input.role());
     }
 
     @PutMapping("/supervisors/{userId}/dormitories/{dormitoryId}")
     @Transactional
     public Map<String, String> assignDormitory(@PathVariable long userId, @PathVariable long dormitoryId,
-            HttpServletRequest request) {
+            @RequestBody ReasonChange input, HttpServletRequest request) {
+        requireReason(input.reason());
         long actorId = ((AuthController.User) request.getAttribute("authUser")).id();
         requireSupervisorAndDormitory(userId, dormitoryId);
         db.update("""
             INSERT INTO dorm_supervisor_assignment (supervisor_id, dormitory_id, is_active)
             VALUES (?, ?, TRUE) ON DUPLICATE KEY UPDATE is_active = TRUE
             """, userId, dormitoryId);
-        db.update("INSERT INTO audit_log (actor_id, target_type, target_id, action) VALUES (?, 'DORM_SUPERVISOR_ASSIGNMENT', ?, 'ASSIGN')",
-            actorId, dormitoryId);
+        db.update("INSERT INTO audit_log (actor_id, target_type, target_id, action, reason) VALUES (?, 'DORM_SUPERVISOR_ASSIGNMENT', ?, 'ASSIGN', ?)",
+            actorId, dormitoryId, input.reason().trim());
         return Map.of("status", "ASSIGNED");
     }
 
     @DeleteMapping("/supervisors/{userId}/dormitories/{dormitoryId}")
     @Transactional
     public Map<String, String> unassignDormitory(@PathVariable long userId, @PathVariable long dormitoryId,
-            HttpServletRequest request) {
+            @RequestBody ReasonChange input, HttpServletRequest request) {
+        requireReason(input.reason());
         long actorId = ((AuthController.User) request.getAttribute("authUser")).id();
         int changed = db.update("UPDATE dorm_supervisor_assignment SET is_active = FALSE WHERE supervisor_id = ? AND dormitory_id = ? AND is_active = TRUE",
             userId, dormitoryId);
         if (changed == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Assignment not found");
-        db.update("INSERT INTO audit_log (actor_id, target_type, target_id, action) VALUES (?, 'DORM_SUPERVISOR_ASSIGNMENT', ?, 'UNASSIGN')",
-            actorId, dormitoryId);
+        db.update("INSERT INTO audit_log (actor_id, target_type, target_id, action, reason) VALUES (?, 'DORM_SUPERVISOR_ASSIGNMENT', ?, 'UNASSIGN', ?)",
+            actorId, dormitoryId, input.reason().trim());
         return Map.of("status", "UNASSIGNED");
+    }
+
+    private void requireReason(String reason) {
+        if (reason == null || reason.isBlank() || reason.length() > 500)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Reason required");
     }
 
     private void requireSupervisorAndDormitory(long userId, long dormitoryId) {

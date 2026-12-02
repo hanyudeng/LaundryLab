@@ -1,5 +1,7 @@
 <script setup>
+import { signalTime } from '../utils/signalTime'
 defineProps({
+  showSignal: { type: Boolean, default: true },
   machine: {
     type: Object,
     required: true,
@@ -10,7 +12,6 @@ defineProps({
 const statusClassMap = {
   可用: 'available',
   使用中: 'running',
-  待確認: 'pending',
   維修中: 'maintenance',
   待檢查: 'reported',
 }
@@ -27,12 +28,12 @@ const statusClassMap = {
         <span class="badge" :class="statusClassMap[machine.status]">{{ machine.status }}</span>
         <span v-if="machine.hasOpenReport && machine.status !== '待檢查'" class="badge reported">問題待處理</span>
       </div>
-      <div class="sub">{{ machine.detail }}</div>
     </div>
     <div class="action">
       <!-- 插槽：外面套用這個元件時可以塞自己的按鈕進來（鈴鐺或維修切換），這個元件本身不管塞什麼 -->
       <slot name="action"></slot>
     </div>
+    <div v-if="machine.detail || showSignal" class="sub"><span v-if="machine.detail" class="countdown">{{ machine.detail }}</span><template v-if="showSignal"><span>最後訊號</span><time class="signal-time">{{ signalTime(machine.signal) }}</time></template></div>
   </article>
 </template>
 
@@ -40,7 +41,7 @@ const statusClassMap = {
 /* 整張卡片，分成「圖示／文字資訊／插槽」三欄 */
 .machine-card {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) 42px;
+  grid-template-columns: 58px minmax(0, 1fr) 44px;
   align-items: center;
   gap: 10px;
   background: #fff;
@@ -121,7 +122,17 @@ const statusClassMap = {
 .sub {
   font-size: 13px;
   color: var(--muted);
-  margin-top: 5px;
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 2px;
+}
+
+.countdown { font-weight: 600; color: var(--navy); }
+
+.signal-time {
+  display: block;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 右邊插槽區域，固定寬度對齊格線，裡面放什麼由外面決定 */
