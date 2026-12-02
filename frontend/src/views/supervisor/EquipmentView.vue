@@ -25,11 +25,35 @@ const selectedRoom = ref('全部洗衣間')
 const activeStatus = ref('全部')
 const searchText = ref('')
 const actionError = ref('')
-async function toggleMaintenance(machine) {
-  const reason = window.prompt(machine.status === '維修中' ? '請填寫解除維修原因' : '請填寫設為維修中的原因')
-  if (!reason?.trim()) return
-  try { await machinesStore.toggleMaintenance(machine.id, reason.trim()); actionError.value = '' }
-  catch { actionError.value = '更新維修狀態失敗' }
+
+// 維修原因 Modal 狀態
+const maintenanceTarget = ref(null)
+const maintenanceReason = ref('')
+const maintenanceFormError = ref('')
+
+function openMaintenanceModal(machine) {
+  maintenanceTarget.value = machine
+  maintenanceReason.value = ''
+  maintenanceFormError.value = ''
+}
+
+function closeMaintenanceModal() {
+  maintenanceTarget.value = null
+}
+
+async function confirmMaintenance() {
+  if (!maintenanceReason.value.trim()) {
+    maintenanceFormError.value = '請填寫原因'
+    return
+  }
+  try {
+    await machinesStore.toggleMaintenance(maintenanceTarget.value.id, maintenanceReason.value.trim())
+    actionError.value = ''
+    closeMaintenanceModal()
+  } catch {
+    actionError.value = '更新維修狀態失敗'
+    closeMaintenanceModal()
+  }
 }
 
 // 根據狀態決定卡片上要顯示的說明文字，跟學生端同一套邏輯
@@ -90,7 +114,7 @@ const floorPlans = computed(() => machinesStore.rooms
       <MobileFloorOverview :rooms="floorPlans" :active-status="activeStatus" :search-text="searchText">
         <template #action="{ machine }">
             <button type="button" class="icon-action" :class="{ release: machine.status === '維修中' }"
-              :aria-label="machine.status === '維修中' ? '解除維修' : '設為維修中'" @click="toggleMaintenance(machine)">
+              :aria-label="machine.status === '維修中' ? '解除維修' : '設為維修中'" @click="openMaintenanceModal(machine)">
               <span class="material-symbols-outlined">build</span>
             </button>
         </template>
@@ -102,7 +126,7 @@ const floorPlans = computed(() => machinesStore.rooms
         <FloorPlan :machines="room.machines" :entrance-side="room.entranceSide" :active-status="activeStatus" :search-text="searchText">
           <template #action="{ machine }">
             <button type="button" class="icon-action" :class="{ release: machine.status === '維修中' }"
-              :aria-label="machine.status === '維修中' ? '解除維修' : '設為維修中'" @click="toggleMaintenance(machine)">
+              :aria-label="machine.status === '維修中' ? '解除維修' : '設為維修中'" @click="openMaintenanceModal(machine)">
               <span class="material-symbols-outlined">build</span>
             </button>
           </template>
@@ -113,6 +137,32 @@ const floorPlans = computed(() => machinesStore.rooms
     </template>
 
     <p class="hint">設備狀態會依現場訊號更新。</p>
+
+    <Teleport to="body">
+      <div v-if="maintenanceTarget" class="modal-overlay" @click.self="closeMaintenanceModal">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h2>{{ maintenanceTarget.status === '維修中' ? '解除維修' : '設為維修中' }}</h2>
+            <button type="button" class="icon-btn" aria-label="關閉" @click="closeMaintenanceModal">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+
+          <p class="modal-machine">{{ maintenanceTarget.code }}</p>
+
+          <div class="field-group">
+            <label for="maintenance-reason">{{ maintenanceTarget.status === '維修中' ? '請填寫解除維修原因' : '請填寫設為維修中的原因' }}</label>
+            <textarea id="maintenance-reason" v-model="maintenanceReason" rows="3" placeholder="請輸入原因"></textarea>
+            <p v-if="maintenanceFormError" class="field-error">{{ maintenanceFormError }}</p>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn secondary" @click="closeMaintenanceModal">取消</button>
+            <button type="button" class="btn" :class="{ disable: maintenanceTarget.status !== '維修中' }" @click="confirmMaintenance">確認</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -249,5 +299,114 @@ const floorPlans = computed(() => machinesStore.rooms
   border-color: #f1c6c8;
   background: #fcebec;
   color: var(--red);
+}
+
+/* 維修原因 Modal */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 30, 45, 0.45);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 50;
+}
+
+.modal-card {
+  background: #fff;
+  border-radius: 16px;
+  width: 100%;
+  max-width: 420px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.modal-head h2 {
+  font-size: 19px;
+  color: var(--navy);
+  margin: 0;
+}
+
+.modal-machine {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--navy);
+  margin: 0 0 16px;
+}
+
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: #7e91a2;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.field-group {
+  display: grid;
+  gap: 8px;
+}
+
+.field-group label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.field-group textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.field-error {
+  font-size: 12px;
+  color: var(--red);
+  margin: 0;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.btn {
+  border: 0;
+  border-radius: 10px;
+  background: var(--navy);
+  color: #fff;
+  padding: 10px 16px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.btn.secondary {
+  background: var(--sky);
+  color: var(--navy);
+}
+
+.btn.disable {
+  background: var(--navy);
+  color: #fff;
 }
 </style>
