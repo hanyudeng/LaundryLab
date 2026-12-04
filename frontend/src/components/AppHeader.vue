@@ -1,4 +1,6 @@
 <script setup>
+import laundryLogo from '../assets/laundry-logo.png'
+
 defineProps({
   centered: {
     type: Boolean,
@@ -14,8 +16,13 @@ defineProps({
 <template>
   <header class="app-header" :class="{ centered }">
     <div class="header-inner" :style="{ maxWidth }">
-      <div class="brand">校園生活服務</div>
-      <div class="brand-title">宿舍洗衣服務</div>
+      <div class="brand-lockup">
+        <img class="brand-logo" :src="laundryLogo" alt="宿舍洗衣服務標誌" width="56" height="56" />
+        <div class="brand-copy">
+          <div class="brand">校園生活服務</div>
+          <div class="brand-title">宿舍洗衣服務</div>
+        </div>
+      </div>
     </div>
     <!-- 跟原型一樣的六層波浪，顏色從淺藍漸層到接近白色 -->
     <svg class="wave" viewBox="0 0 1440 100" preserveAspectRatio="none">
@@ -62,8 +69,25 @@ defineProps({
   padding: 28px 24px 0;
 }
 
-.app-header.centered .header-inner {
-  text-align: center;
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.app-header.centered .brand-lockup {
+  justify-content: center;
+}
+
+.brand-logo {
+  display: block;
+  width: 56px;
+  height: 56px;
+  flex: none;
+}
+
+.brand-copy {
+  min-width: 0;
 }
 
 /* 上面那行小字「校園生活服務」 */
