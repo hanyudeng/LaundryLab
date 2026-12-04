@@ -320,6 +320,7 @@ const editLayoutX = ref('')
 const editLayoutY = ref('')
 const editCode = ref('')
 const editCycleMinutes = ref('')
+const editReason = ref('')
 const editError = ref('')
 
 const editModalTitle = computed(() => {
@@ -347,6 +348,7 @@ function openEditMachine(machine) {
   editingItem.value = { level: 'machine', id: machine.id, roomId: machine.roomId }
   editCode.value = machine.code
   editCycleMinutes.value = String(Math.round(machine.defaultCycleSeconds / 60))
+  editReason.value = ''
   editLayoutX.value = machine.layoutX ?? ''
   editLayoutY.value = machine.layoutY ?? ''
   editError.value = ''
@@ -368,6 +370,10 @@ async function submitEdit() {
       entranceSide: editEntrance.value,
     }) } catch { editError.value = '更新失敗'; return }
   } else if (level === 'machine') {
+    if (!editReason.value.trim()) {
+      editError.value = '請填寫變更原因'
+      return
+    }
     const code = editCode.value.trim()
     const duplicate = facilitiesStore.machines.some(
       (m) => m.roomId === editingItem.value.roomId && m.code === code && m.id !== id
@@ -377,7 +383,7 @@ async function submitEdit() {
       return
     }
     const minutes = Number(editCycleMinutes.value) || 0
-    try { await facilitiesStore.updateMachine(id, { code, defaultCycleSeconds: minutes * 60,
+    try { await facilitiesStore.updateMachine(id, { code, defaultCycleSeconds: minutes * 60, reason: editReason.value.trim(),
       layoutX: editLayoutX.value === '' ? null : Number(editLayoutX.value),
       layoutY: editLayoutY.value === '' ? null : Number(editLayoutY.value) }) } catch { editError.value = '更新失敗'; return }
   }
@@ -653,11 +659,16 @@ async function submitEdit() {
               <div class="field-group">
                 <label>機台編號</label>
                 <input v-model="editCode" required placeholder="機台編號" />
-                <p v-if="editError" class="field-error">{{ editError }}</p>
+                <p v-if="editError && editError !== '請填寫變更原因'" class="field-error">{{ editError }}</p>
               </div>
               <div class="field-group">
                 <label>預設洗程（分鐘）</label>
                 <input v-model="editCycleMinutes" type="number" required placeholder="分鐘" />
+              </div>
+              <div class="field-group">
+                <label for="machine-edit-reason">請填寫變更原因</label>
+                <textarea id="machine-edit-reason" v-model="editReason" rows="3" maxlength="500" required placeholder="請輸入原因"></textarea>
+                <p v-if="editError === '請填寫變更原因'" class="field-error" role="alert">{{ editError }}</p>
               </div>
               <div class="field-group">
                 <label>平面圖位置 X（10–90）</label>
@@ -1062,8 +1073,10 @@ async function submitEdit() {
 }
 
 .field-group input,
-.field-group select {
+.field-group select,
+.field-group textarea {
   width: 100%;
+  box-sizing: border-box;
   border: 1px solid var(--line);
   border-radius: 9px;
   padding: 10px 12px;
@@ -1071,6 +1084,8 @@ async function submitEdit() {
   color: var(--text);
   font: inherit;
 }
+
+.field-group textarea { resize: vertical; }
 
 .field-group select:disabled {
   background: var(--pale);

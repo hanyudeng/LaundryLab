@@ -9,6 +9,20 @@ const error = ref('')
 const notice = ref('')
 const savingId = ref(null)
 const testingId = ref(null)
+const reasonTarget = ref(null)
+const reason = ref('')
+const reasonError = ref('')
+
+function openReasonModal(machine) {
+  reasonTarget.value = machine
+  reason.value = ''
+  reasonError.value = ''
+}
+
+function closeReasonModal() {
+  if (savingId.value) return
+  reasonTarget.value = null
+}
 
 async function load(silent = false) {
   if (!silent) loading.value = true
@@ -17,7 +31,7 @@ async function load(silent = false) {
     const { data } = await http.get('/api/admin/machines/signal-sources')
     machines.value = data.map(machine => {
       const previous = machines.value.find(item => item.id === machine.id)
-      return { ...machine, selectedSource: previous?.selectedSource ?? machine.source, reason: previous?.reason ?? '' }
+      return { ...machine, selectedSource: previous?.selectedSource ?? machine.source }
     })
   } catch (e) {
     error.value = e.response?.status === 401 ? '登入已過期，請重新登入' : '無法載入機台訊號來源'
@@ -26,24 +40,25 @@ async function load(silent = false) {
   }
 }
 
-async function save(machine) {
+async function save() {
+  const machine = reasonTarget.value
   error.value = ''
   notice.value = ''
-  if (!machine.reason.trim()) {
-    error.value = '請填寫變更原因'
+  if (!reason.value.trim()) {
+    reasonError.value = '請填寫變更原因'
     return
   }
   savingId.value = machine.id
   try {
     await http.put(`/api/admin/machines/${machine.id}/signal-source`, {
       source: machine.selectedSource,
-      reason: machine.reason.trim(),
+      reason: reason.value.trim(),
     })
     machine.source = machine.selectedSource
-    machine.reason = ''
     notice.value = `${machine.machineCode} 的訊號來源已更新`
+    reasonTarget.value = null
   } catch (e) {
-    error.value = e.response?.status === 403 ? '只有系統管理員可以變更訊號來源' : '儲存失敗，請稍後再試'
+    reasonError.value = e.response?.status === 403 ? '只有系統管理員可以變更訊號來源' : '儲存失敗，請稍後再試'
   } finally {
     savingId.value = null
   }
@@ -78,7 +93,7 @@ async function sendTest(machine, type) {
 let refreshTimer
 onMounted(() => {
   load()
-  refreshTimer = window.setInterval(() => { if (!document.hidden && !testingId.value && !savingId.value) load(true) }, 5000)
+  refreshTimer = window.setInterval(() => { if (!document.hidden && !testingId.value && !savingId.value && !reasonTarget.value) load(true) }, 5000)
 })
 onUnmounted(() => window.clearInterval(refreshTimer))
 </script>
@@ -110,11 +125,7 @@ onUnmounted(() => window.clearInterval(refreshTimer))
           <option value="IOT_SWITCH">IoT 開關</option>
         </select>
         <template v-if="machine.selectedSource !== machine.source">
-          <label :for="`reason-${machine.id}`">變更原因</label>
-          <input :id="`reason-${machine.id}`" v-model="machine.reason" maxlength="500" placeholder="請輸入變更原因" />
-          <button type="button" :disabled="savingId === machine.id" @click="save(machine)">
-            {{ savingId === machine.id ? '儲存中…' : '儲存設定' }}
-          </button>
+          <button type="button" @click="openReasonModal(machine)">儲存設定</button>
         </template>
         <div v-if="machine.source === 'TEST_PAGE' && machine.active" class="test-actions">
           <p v-if="!machine.cycleStatus && machine.hasOpenReport" class="block-note">有未結案回報，檢查並結案後才能開始洗衣。</p>
@@ -125,6 +136,28 @@ onUnmounted(() => window.clearInterval(refreshTimer))
       </article>
       <p v-if="machines.length === 0" class="empty">目前沒有機台</p>
     </div>
+    <Teleport to="body">
+      <div v-if="reasonTarget" class="modal-overlay" @click.self="closeReasonModal">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="signal-reason-title">
+          <div class="modal-head">
+            <h2 id="signal-reason-title">變更訊號來源</h2>
+            <button type="button" class="icon-btn" aria-label="關閉" :disabled="!!savingId" @click="closeReasonModal">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+          <p class="modal-machine">{{ reasonTarget.machineCode }}</p>
+          <div class="field-group">
+            <label for="signal-reason">請填寫變更原因</label>
+            <textarea id="signal-reason" v-model="reason" rows="3" maxlength="500" placeholder="請輸入原因" @input="reasonError = ''"></textarea>
+            <p v-if="reasonError" class="field-error" role="alert">{{ reasonError }}</p>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn secondary" :disabled="!!savingId" @click="closeReasonModal">取消</button>
+            <button type="button" class="btn" :disabled="!!savingId" @click="save">{{ savingId ? '儲存中…' : '確認' }}</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -151,4 +184,112 @@ button:disabled { opacity: .6; cursor: wait; }
 .test-actions { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
 .test-actions button { width: 100%; }
 .test-actions .finish { background: #466077; }
+/* 維修原因 Modal */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 30, 45, 0.45);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 50;
+}
+
+.modal-card {
+  background: #fff;
+  border-radius: 16px;
+  width: 100%;
+  max-width: 420px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.modal-head h2 {
+  font-size: 19px;
+  color: var(--navy);
+  margin: 0;
+}
+
+.modal-machine {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--navy);
+  margin: 0 0 16px;
+}
+
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: #7e91a2;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.field-group {
+  display: grid;
+  gap: 8px;
+}
+
+.field-group label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.field-group textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.field-error {
+  font-size: 12px;
+  color: var(--red);
+  margin: 0;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.btn {
+  border: 0;
+  border-radius: 10px;
+  background: var(--navy);
+  color: #fff;
+  padding: 10px 16px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.btn.secondary {
+  background: var(--sky);
+  color: var(--navy);
+}
+
+.btn.disable {
+  background: var(--navy);
+  color: #fff;
+}
 </style>
