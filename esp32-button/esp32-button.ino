@@ -6,17 +6,23 @@ const char *WIFI_SSID = "YOUR_WIFI_NAME";
 const char *WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 const char *SIGNAL_URL = "http://192.168.1.100:8080/api/signals";
 const char *SIGNAL_KEY = "YOUR_SIGNAL_API_KEY";
-const long MACHINE_ID = 1;
+struct MachineButton {
+  int pin;
+  long machineId;
+  int lastReading;
+  int stableState;
+  unsigned long changedAt;
+};
 
-const int BUTTON_PIN = 16;
+MachineButton buttons[] = {
+  {16, 1, HIGH, HIGH, 0}, // A01
+  {17, 2, HIGH, HIGH, 0}, // A02
+};
 const int LED_PIN = 4;
 const unsigned long DEBOUNCE_MS = 50;
-int lastReading = HIGH;
-int stableState = HIGH;
-unsigned long changedAt = 0;
 unsigned long eventNumber = 0;
 
-void sendStart() {
+void sendStart(long machineId) {
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("Wi-Fi disconnected; reconnecting");
     WiFi.reconnect();
@@ -34,16 +40,16 @@ void sendStart() {
 
   // A different ID for every press; the backend rejects a second START while running.
   String eventId = "esp32-" + WiFi.macAddress() + "-" + String(esp_random(), HEX) + "-" + String(++eventNumber);
-  String body = "{\"eventId\":\"" + eventId + "\",\"machineId\":" + String(MACHINE_ID)
+  String body = "{\"eventId\":\"" + eventId + "\",\"machineId\":" + String(machineId)
       + ",\"type\":\"START\",\"sourceKind\":\"IOT_SWITCH\"}";
   int status = http.POST(body);
-  Serial.printf("Signal HTTP %d: %s\n", status, http.getString().c_str());
+  Serial.printf("Machine %ld, Signal HTTP %d: %s\n", machineId, status, http.getString().c_str());
   http.end();
 }
 
 void setup() {
   Serial.begin(115200);
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  for (MachineButton &button : buttons) pinMode(button.pin, INPUT_PULLUP);
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -59,12 +65,14 @@ void setup() {
 
 void loop() {
   digitalWrite(LED_PIN, WiFi.status() == WL_CONNECTED ? HIGH : LOW);
-  int reading = digitalRead(BUTTON_PIN);
-  if (reading != lastReading) changedAt = millis();
-  if (millis() - changedAt >= DEBOUNCE_MS && reading != stableState) {
-    stableState = reading;
-    if (stableState == LOW) sendStart();
+  for (MachineButton &button : buttons) {
+    int reading = digitalRead(button.pin);
+    if (reading != button.lastReading) button.changedAt = millis();
+    if (millis() - button.changedAt >= DEBOUNCE_MS && reading != button.stableState) {
+      button.stableState = reading;
+      if (button.stableState == LOW) sendStart(button.machineId);
+    }
+    button.lastReading = reading;
   }
-  lastReading = reading;
   delay(5);
 }
