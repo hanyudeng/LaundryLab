@@ -1,4 +1,5 @@
 <script setup>
+import washerWave from '../assets/washer-wave.png'
 import { signalTime } from '../utils/signalTime'
 defineProps({
   showSignal: { type: Boolean, default: true },
@@ -20,7 +21,7 @@ const statusClassMap = {
 <template>
   <article class="machine-card">
     <div class="washer">
-      <span class="material-symbols-outlined">local_laundry_service</span>
+      <img :src="washerWave" alt="" aria-hidden="true" />
     </div>
     <div class="machine-info">
       <div class="machine-line">
@@ -59,8 +60,11 @@ const statusClassMap = {
   color: var(--navy);
 }
 
-.washer .material-symbols-outlined {
-  font-size: 46px;
+.washer img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
 }
 
 /* 中間文字資訊那一欄 */
