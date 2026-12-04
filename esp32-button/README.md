@@ -10,9 +10,11 @@
 
 ## 設定與上傳
 
-1. 以 Arduino IDE 安裝 ESP32 開發板套件，開啟 `esp32-button.ino`，選擇實際的 ESP32 開發板與序列埠。
-2. 修改 Wi-Fi 名稱和密碼、`SIGNAL_URL`、`SIGNAL_KEY`。程式預設 `GPIO16 → machineId 1 (A01)`、`GPIO17 → machineId 2 (A02)`；若資料庫機台 ID 不同，修改 `buttons` 陣列。URL 使用後端電腦在同一 Wi-Fi 網路上的區域 IP，例如 `http://192.168.1.100:8080/api/signals`；ESP32 不能用 `localhost` 指向電腦。
-3. 後端環境變數 `SIGNAL_API_KEY` 須與程式中的 `SIGNAL_KEY` 相同。此金鑰放在裝置程式內，請只在受信任的測試網路使用，不要把填入金鑰的程式提交到公開儲存庫。
+1. 先依專案 README 設定本機 MySQL 並執行 `./start.sh`。ESP32 與後端電腦必須連到同一個可互通的 Wi-Fi。
+2. 執行 `./prepare-esp32-demo.sh`，輸入 Wi-Fi 名稱、密碼與後端電腦的區域 IP。腳本會產生 `.local-run/esp32-button-demo/esp32-button-demo.ino`，並填入與後端相同的訊號金鑰。ESP32 不能使用 `localhost` 指向電腦。換 Wi-Fi 或電腦 IP 時須重新產生並上傳。
+3. 以 Arduino IDE 安裝 ESP32 開發板套件，開啟產生的 `.ino`，選擇實際的 ESP32 開發板與序列埠並上傳。程式預設 `GPIO16 → machineId 1 (A01)`、`GPIO17 → machineId 2 (A02)`；若資料庫機台 ID 不同，先修改產生檔中的 `buttons` 陣列。
 4. 在管理員「訊號來源」頁將 A01、A02 設為「IoT 開關」。上傳程式後開啟 115200 baud 的序列監控視窗，按下對應按鈕應看到 `Machine 1` 或 `Machine 2`、HTTP 200 與 `ACCEPTED`。
+
+產生的程式含 Wi-Fi 密碼與訊號金鑰，位於 Git 忽略的 `.local-run` 目錄；勿提交或傳給其他人。每台啟動後端的電腦都有自己的金鑰，ESP32 必須使用該電腦產生的程式。
 
 網站設備總覽每 30 秒更新機台狀態；收到訊號後會顯示使用中與倒數。洗程時間由後端的 `default_cycle_seconds` 決定。再次按下按鈕不會重新開始正在運行的洗程，API 會回傳 `CYCLE_ALREADY_ACTIVE`。倒數到零時狀態會變成「待確認」；此按鈕程式只負責開始，不會送出完成訊號。

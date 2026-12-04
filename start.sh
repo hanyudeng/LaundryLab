@@ -98,12 +98,21 @@ launch_detached() {
   return 1
 }
 
-SIGNAL_API_KEY="${SIGNAL_API_KEY:-$(openssl rand -hex 24)}"
+SIGNAL_KEY_FILE="$RUN_DIR/signal-api-key"
+if [[ -n "${SIGNAL_API_KEY:-}" ]]; then
+  printf '%s\n' "$SIGNAL_API_KEY" > "$SIGNAL_KEY_FILE"
+elif [[ -s "$SIGNAL_KEY_FILE" ]]; then
+  SIGNAL_API_KEY="$(< "$SIGNAL_KEY_FILE")"
+else
+  SIGNAL_API_KEY="$(openssl rand -hex 24)"
+  printf '%s\n' "$SIGNAL_API_KEY" > "$SIGNAL_KEY_FILE"
+fi
+chmod 600 "$SIGNAL_KEY_FILE"
 LINE_BOT_URL="${LINE_BOT_URL:-https://line.me/R/ti/p/%40014utqjn}"
 backend_env=(
   "DB_URL=jdbc:mysql://$DB_HOST:$DB_PORT/$DB_NAME?serverTimezone=UTC"
   "DB_USER=$DB_USER" "DB_PASSWORD=$db_password" "PORT=$BACKEND_PORT"
-  "AUTH_SECURE_COOKIE=false" "PUBLIC_BASE_URL=http://127.0.0.1:$FRONTEND_PORT"
+  "AUTH_SECURE_COOKIE=false" "PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://127.0.0.1:$FRONTEND_PORT}"
   "SIGNAL_API_KEY=$SIGNAL_API_KEY" "LINE_BOT_URL=$LINE_BOT_URL"
 )
 smtp_password="${SMTP_PASSWORD:-}"

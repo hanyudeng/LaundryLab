@@ -4,6 +4,8 @@
 
 在專案目錄執行 `./start.sh`，開啟 `http://127.0.0.1:5173/`；結束時執行 `./stop.sh`。啟動腳本會從 macOS 鑰匙圈讀取 `Mysql@localhost:3306` 的 `root` 密碼，確認 `127.0.0.1:3306/laundrylab` 有計劃書的 16 張資料表，再啟動 Spring Boot API（8080）及 Vite 前端（5173）。首次讀取鑰匙圈時，macOS 可能要求按「允許」。
 
+ESP32 demo 可執行 `./prepare-esp32-demo.sh`，輸入 Wi-Fi 與後端電腦的區域 IP，產生 `.local-run/esp32-button-demo/esp32-button-demo.ino`，再用 Arduino IDE 上傳。`./start.sh` 會重用 `.local-run/signal-api-key`，因此重啟後端後 ESP32 不必更換金鑰。產生的程式包含 Wi-Fi 密碼與訊號金鑰，不要提交到 Git。換 Wi-Fi 或電腦 IP 時，重新產生並上傳程式。
+
 執行紀錄在 `.local-run/backend.log` 和 `.local-run/frontend.log`。腳本只會停止它自己啟動的程序，也不會匯入示範資料。需要其他連線設定時，可在執行前設定 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER` 和 `KEYCHAIN_SERVICE`；如已在安全環境中提供 `DB_PASSWORD`，腳本也可直接使用它。
 
 驗證信由 `sdsd51116@gmail.com` 透過 Gmail SMTP 寄出。先在 Google 帳戶建立供 LaundryLab 使用的應用程式密碼，再執行 `./setup-gmail.sh`，依提示貼到 Terminal；腳本會將它存入 macOS 鑰匙圈的 `LaundryLab Gmail SMTP` 項目，密碼不會寫入程式碼。重啟後端時使用 `./stop.sh`、`./start.sh`。若鑰匙圈尚無此項目，網站仍可啟動，但新帳號的驗證信無法寄送。Gmail 帳戶需啟用兩步驟驗證，才可建立應用程式密碼。
