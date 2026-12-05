@@ -1,8 +1,12 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useReportsStore } from '../../stores/reports'
+import { useAuthStore } from '../../stores/auth'
 
 const reportsStore = useReportsStore()
+const authStore = useAuthStore()
+onMounted(() => reportsStore.loadReports())
+const updateError = ref('')
 
 // 目前選的案件 id，null 代表顯示列表、有值就顯示詳情
 const activeId = ref(null)
@@ -36,13 +40,17 @@ function backToList() {
 }
 
 // 按下更新案件時，把表單內容存回 store，回到列表
-function handleUpdate() {
-  reportsStore.updateReport(activeId.value, {
+async function handleUpdate() {
+  updateError.value = ''
+  try {
+    await reportsStore.updateReport(activeId.value, {
     status: formStatus.value,
     note: formNote.value,
-    handler: '陳怡君',
-  })
-  activeId.value = null
+    })
+    activeId.value = null
+  } catch {
+    updateError.value = '更新失敗，請稍後重試'
+  }
 }
 </script>
 
@@ -70,7 +78,9 @@ function handleUpdate() {
         </button>
       </div>
 
-      <div class="report-list">
+      <p v-if="reportsStore.error" role="alert">{{ reportsStore.error }} <button type="button" @click="reportsStore.loadReports()">重試</button></p>
+      <p v-else-if="reportsStore.loading" role="status">載入回報中…</p>
+      <div v-else class="report-list">
         <article
           v-for="r in filteredReports"
           :key="r.id"
@@ -141,6 +151,8 @@ function handleUpdate() {
             <dd>{{ activeReport.kind }}</dd>
             <dt>原始說明</dt>
             <dd>{{ activeReport.desc }}</dd>
+            <dt v-if="activeReport.hasPhoto">照片</dt>
+            <dd v-if="activeReport.hasPhoto"><img class="report-photo" :src="`/api/reports/${activeReport.id}/photo`" alt="問題回報照片" /></dd>
             <dt>回報時間</dt>
             <dd>{{ activeReport.time }}</dd>
           </dl>
@@ -163,7 +175,8 @@ function handleUpdate() {
               placeholder="填寫檢查結果或處理方式"
             ></textarea>
 
-            <div class="sub">處理人：陳怡君（目前登入的舍監）</div>
+            <div class="sub">處理人：{{ authStore.email }}</div>
+            <p v-if="updateError" role="alert">{{ updateError }}</p>
 
             <div class="btn-row">
               <button class="btn" type="submit">更新案件</button>
@@ -176,6 +189,7 @@ function handleUpdate() {
 </template>
 
 <style scoped>
+.report-photo { display: block; max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 10px; margin-top: 10px; }
 .page-head {
   display: flex;
   align-items: center;

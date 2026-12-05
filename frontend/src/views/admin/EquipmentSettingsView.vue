@@ -1,8 +1,15 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useFacilitiesStore } from '../../stores/facilities'
 
 const facilitiesStore = useFacilitiesStore()
+let refreshTimer
+onMounted(() => {
+  facilitiesStore.load()
+  refreshTimer = window.setInterval(() => { if (!document.hidden && !selectionMode.value && !editingItem.value && !showAddMachineModal.value && !showBatchConfirmModal.value) facilitiesStore.load() }, 5000)
+})
+onUnmounted(() => window.clearInterval(refreshTimer))
+const actionError = ref('')
 
 // 搜尋機台編號、依宿舍/洗衣間篩選、啟用狀態篩選
 const search = ref('')
@@ -17,6 +24,8 @@ function roomsOf(dormitoryId) {
 function roomOf(roomId) {
   return facilitiesStore.rooms.find((r) => r.id === roomId) || null
 }
+
+const operationLabels = { AVAILABLE: '可用', RUNNING: '使用中', MAINTENANCE: '維修中', REPORTED: '待檢查' }
 
 function matchesStatus(item) {
   if (statusFilter.value === '啟用中') return item.isActive
@@ -192,11 +201,16 @@ function closeBatchConfirm() {
   showBatchConfirmModal.value = false
 }
 
-function applyBatchConfirm() {
+async function applyBatchConfirm() {
   const isActive = selectionMode.value === 'enable'
-  selectedDormitoryIds.value.forEach((id) => facilitiesStore.setDormitoryActive(id, isActive))
-  selectedRoomIds.value.forEach((id) => facilitiesStore.setRoomActive(id, isActive))
-  selectedMachineIds.value.forEach((id) => facilitiesStore.setMachineActive(id, isActive))
+  try {
+    for (const id of selectedDormitoryIds.value) await facilitiesStore.setDormitoryActive(id, isActive)
+    for (const id of selectedRoomIds.value) await facilitiesStore.setRoomActive(id, isActive)
+    for (const id of selectedMachineIds.value) await facilitiesStore.setMachineActive(id, isActive)
+  } catch {
+    actionError.value = '更新失敗，請重新載入確認狀態'
+    return
+  }
   showBatchConfirmModal.value = false
   selectionMode.value = null
   clearSelection()
@@ -217,10 +231,10 @@ function cancelAddDormitory() {
   newDormitoryName.value = ''
 }
 
-function submitAddDormitory() {
+async function submitAddDormitory() {
   const name = newDormitoryName.value.trim()
   if (!name) return
-  facilitiesStore.addDormitory(name)
+  try { await facilitiesStore.addDormitory(name) } catch { actionError.value = '新增宿舍失敗'; return }
   cancelAddDormitory()
 }
 
@@ -240,10 +254,10 @@ function cancelAddRoom() {
   addRoomForDormitoryId.value = null
 }
 
-function submitAddRoom(dormitoryId) {
+async function submitAddRoom(dormitoryId) {
   const name = newRoomName.value.trim()
   if (!name) return
-  facilitiesStore.addRoom(dormitoryId, name, newRoomLocation.value.trim())
+  try { await facilitiesStore.addRoom(dormitoryId, name, newRoomLocation.value.trim()) } catch { actionError.value = '新增洗衣間失敗'; return }
   cancelAddRoom()
 }
 
@@ -274,7 +288,7 @@ function closeAddMachineModal() {
   showAddMachineModal.value = false
 }
 
-function submitAddMachine() {
+async function submitAddMachine() {
   addMachineError.value = ''
   const roomId = Number(addMachineRoomId.value)
   const code = addMachineCode.value.trim()
@@ -287,7 +301,7 @@ function submitAddMachine() {
   }
 
   const minutes = Number(addMachineCycleMinutes.value) || 0
-  facilitiesStore.addMachine(roomId, code, minutes * 60)
+  try { await facilitiesStore.addMachine(roomId, code, minutes * 60) } catch { addMachineError.value = '新增失敗，請檢查資料'; return }
 
   // 新增完直接把篩選切到這個洗衣間，馬上看到結果
   dormitoryFilter.value = addMachineDormitoryId.value
@@ -301,8 +315,12 @@ function submitAddMachine() {
 const editingItem = ref(null) // { level: 'dormitory'|'room'|'machine', id, roomId? } 或 null
 const editName = ref('')
 const editLocation = ref('')
+const editEntrance = ref('RIGHT')
+const editLayoutX = ref('')
+const editLayoutY = ref('')
 const editCode = ref('')
 const editCycleMinutes = ref('')
+const editReason = ref('')
 const editError = ref('')
 
 const editModalTitle = computed(() => {
@@ -322,6 +340,7 @@ function openEditRoom(room) {
   editingItem.value = { level: 'room', id: room.id }
   editName.value = room.name
   editLocation.value = room.location || ''
+  editEntrance.value = room.entranceSide || 'RIGHT'
   editError.value = ''
 }
 
@@ -329,6 +348,9 @@ function openEditMachine(machine) {
   editingItem.value = { level: 'machine', id: machine.id, roomId: machine.roomId }
   editCode.value = machine.code
   editCycleMinutes.value = String(Math.round(machine.defaultCycleSeconds / 60))
+  editReason.value = ''
+  editLayoutX.value = machine.layoutX ?? ''
+  editLayoutY.value = machine.layoutY ?? ''
   editError.value = ''
 }
 
@@ -336,17 +358,22 @@ function closeEditModal() {
   editingItem.value = null
 }
 
-function submitEdit() {
+async function submitEdit() {
   const { level, id } = editingItem.value
 
   if (level === 'dormitory') {
-    facilitiesStore.updateDormitory(id, { name: editName.value.trim() })
+    try { await facilitiesStore.updateDormitory(id, { name: editName.value.trim() }) } catch { editError.value = '更新失敗'; return }
   } else if (level === 'room') {
-    facilitiesStore.updateRoom(id, {
+    try { await facilitiesStore.updateRoom(id, {
       name: editName.value.trim(),
       location: editLocation.value.trim(),
-    })
+      entranceSide: editEntrance.value,
+    }) } catch { editError.value = '更新失敗'; return }
   } else if (level === 'machine') {
+    if (!editReason.value.trim()) {
+      editError.value = '請填寫變更原因'
+      return
+    }
     const code = editCode.value.trim()
     const duplicate = facilitiesStore.machines.some(
       (m) => m.roomId === editingItem.value.roomId && m.code === code && m.id !== id
@@ -356,7 +383,9 @@ function submitEdit() {
       return
     }
     const minutes = Number(editCycleMinutes.value) || 0
-    facilitiesStore.updateMachine(id, { code, defaultCycleSeconds: minutes * 60 })
+    try { await facilitiesStore.updateMachine(id, { code, defaultCycleSeconds: minutes * 60, reason: editReason.value.trim(),
+      layoutX: editLayoutX.value === '' ? null : Number(editLayoutX.value),
+      layoutY: editLayoutY.value === '' ? null : Number(editLayoutY.value) }) } catch { editError.value = '更新失敗'; return }
   }
 
   closeEditModal()
@@ -365,6 +394,7 @@ function submitEdit() {
 
 <template>
   <div class="settings-view">
+    <p v-if="facilitiesStore.error || actionError" role="alert">{{ facilitiesStore.error || actionError }} <button type="button" @click="facilitiesStore.load()">重試</button></p>
     <div class="page-head">
       <h1>設備總覽</h1>
     </div>
@@ -496,6 +526,9 @@ function submitEdit() {
                 <span class="status-badge" :class="{ active: m.isActive }">
                   {{ m.isActive ? '啟用中' : '已停用' }}
                 </span>
+                <span v-if="m.isActive" class="operation-badge" :class="m.operationStatus?.toLowerCase()">
+                  {{ operationLabels[m.operationStatus] || '可用' }}
+                </span>
               </div>
               <div class="row-actions">
                 <button type="button" class="icon-btn" @click="openEditMachine(m)">
@@ -616,17 +649,34 @@ function submitEdit() {
                 <label>位置</label>
                 <input v-model="editLocation" placeholder="位置（選填）" />
               </div>
+              <div class="field-group">
+                <label>入口方向</label>
+                <select v-model="editEntrance"><option value="RIGHT">右側</option><option value="LEFT">左側</option><option value="TOP">上方</option><option value="BOTTOM">下方</option></select>
+              </div>
             </template>
 
             <template v-else>
               <div class="field-group">
                 <label>機台編號</label>
                 <input v-model="editCode" required placeholder="機台編號" />
-                <p v-if="editError" class="field-error">{{ editError }}</p>
+                <p v-if="editError && editError !== '請填寫變更原因'" class="field-error">{{ editError }}</p>
               </div>
               <div class="field-group">
                 <label>預設洗程（分鐘）</label>
                 <input v-model="editCycleMinutes" type="number" required placeholder="分鐘" />
+              </div>
+              <div class="field-group">
+                <label for="machine-edit-reason">請填寫變更原因</label>
+                <textarea id="machine-edit-reason" v-model="editReason" rows="3" maxlength="500" required placeholder="請輸入原因"></textarea>
+                <p v-if="editError === '請填寫變更原因'" class="field-error" role="alert">{{ editError }}</p>
+              </div>
+              <div class="field-group">
+                <label>平面圖位置 X（10–90）</label>
+                <input v-model="editLayoutX" type="number" min="10" max="90" placeholder="左右位置" />
+              </div>
+              <div class="field-group">
+                <label>平面圖位置 Y（10–90）</label>
+                <input v-model="editLayoutY" type="number" min="10" max="90" placeholder="上下位置" />
               </div>
             </template>
 
@@ -901,6 +951,11 @@ function submitEdit() {
   color: var(--green);
 }
 
+.operation-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.operation-badge.available { background: #e6f5ef; color: var(--green); }
+.operation-badge.running { background: #e7f1fb; color: #286da7; }
+.operation-badge.maintenance { background: #fcebec; color: var(--red); }
+.operation-badge.reported { background: #fff0e8; color: #ac4d22; }
 .status-badge.small {
   padding: 1px 7px;
 }
@@ -1018,8 +1073,10 @@ function submitEdit() {
 }
 
 .field-group input,
-.field-group select {
+.field-group select,
+.field-group textarea {
   width: 100%;
+  box-sizing: border-box;
   border: 1px solid var(--line);
   border-radius: 9px;
   padding: 10px 12px;
@@ -1027,6 +1084,8 @@ function submitEdit() {
   color: var(--text);
   font: inherit;
 }
+
+.field-group textarea { resize: vertical; }
 
 .field-group select:disabled {
   background: var(--pale);

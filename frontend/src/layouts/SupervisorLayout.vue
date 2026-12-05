@@ -39,14 +39,18 @@ const navItems = [
 .supervisor-layout {
   min-height: 100vh;
   background: var(--pale);
-  padding-bottom: 76px;
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
 }
 
 /* 中間內容區域，寬度比底部導覽列寬，螢幕夠寬時內容才能一排放更多 */
 .content {
   max-width: 1160px;
+  min-width: 0;
   margin: 0 auto;
   padding: 20px 24px;
+}
+@media (max-width: 700px) {
+  .content { padding: 16px; }
 }
 
 /* 固定在畫面最下面的白色長條，寬度鋪滿整個畫面 */
@@ -57,7 +61,8 @@ const navItems = [
   right: 0;
   background: #fff;
   border-top: 1px solid var(--line);
-  padding: 8px 24px;
+  z-index: 100;
+  padding: 8px 24px calc(8px + env(safe-area-inset-bottom));
 }
 
 /* 導覽列裡面實際放 4 個按鈕的區域，寬度跟上面內容對齊、置中 */

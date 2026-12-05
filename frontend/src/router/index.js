@@ -99,13 +99,25 @@ const routes = [
     path: '/admin',
     component: AdminLayout,
     meta: { role: 'ADMIN' },
-    redirect: '/admin/account',
+    redirect: '/admin/signal-sources',
     children: [
+      {
+        path: 'signal-sources',
+        name: 'admin-signal-sources',
+        component: () => import('../views/admin/SignalSourcesView.vue'),
+        meta: { title: '訊號來源設定' },
+      },
               {
         path: 'equipment',
         name: 'admin-equipment',
         component: () => import('../views/admin/EquipmentSettingsView.vue'),
         meta: { title: '設備設定' },
+      },
+      {
+        path: 'monitor',
+        name: 'admin-monitor',
+        component: () => import('../views/admin/MonitorView.vue'),
+        meta: { title: '運作監看' },
       },
       {
         path: 'account',

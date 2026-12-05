@@ -39,14 +39,18 @@ const navItems = [
 .student-layout {
   min-height: 100vh;
   background: var(--pale);
-  padding-bottom: 76px;
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
 }
 
 /* 中間內容區域，寬度比底部導覽列寬（1160px vs 760px），螢幕夠寬時卡片才能一排放更多張 */
 .content {
   max-width: 1160px;
+  min-width: 0;
   margin: 0 auto;
   padding: 20px 24px;
+}
+@media (max-width: 700px) {
+  .content { padding: 16px; }
 }
 
 
@@ -58,7 +62,8 @@ const navItems = [
   right: 0;
   background: #fff;
   border-top: 1px solid var(--line);
-  padding: 8px 24px;
+  z-index: 100;
+  padding: 8px 24px calc(8px + env(safe-area-inset-bottom));
 }
 /* 導覽列裡面實際放 4 個按鈕的區域，寬度跟上面內容對齊、置中 */
 .nav-inner {
