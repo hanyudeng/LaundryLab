@@ -28,6 +28,12 @@ CREATE TABLE login_session (
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   FOREIGN KEY (user_id) REFERENCES user_account(user_id)
 );
+CREATE TABLE login_attempt (
+  attempt_key CHAR(64) PRIMARY KEY,
+  failed_count INT UNSIGNED NOT NULL,
+  window_started_at DATETIME(3) NOT NULL,
+  blocked_until DATETIME(3) NULL
+);
 CREATE TABLE dormitory (
   dormitory_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL UNIQUE,

@@ -183,6 +183,14 @@ CREATE TABLE `login_session` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
+CREATE TABLE `login_attempt` (
+  `attempt_key` char(64) NOT NULL,
+  `failed_count` int unsigned NOT NULL,
+  `window_started_at` datetime(3) NOT NULL,
+  `blocked_until` datetime(3) DEFAULT NULL,
+  PRIMARY KEY (`attempt_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `machine` (

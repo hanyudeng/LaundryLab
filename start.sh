@@ -65,8 +65,8 @@ table_count="$(MYSQL_PWD="$db_password" mysql --protocol=TCP --host="$DB_HOST" -
   echo "無法連線到 ${DB_HOST}:${DB_PORT}/${DB_NAME}，請檢查 MySQL 與鑰匙圈設定。" >&2
   exit 1
 }
-if [[ "$table_count" != "16" ]]; then
-  echo "資料庫 ${DB_NAME} 預期有 16 張表，實際為 ${table_count}；已取消啟動。" >&2
+if [[ "$table_count" != "17" ]]; then
+  echo "資料庫 ${DB_NAME} 預期有 17 張表，實際為 ${table_count}；請先執行 ./migrate-current-db.sh。" >&2
   exit 1
 fi
 

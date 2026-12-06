@@ -34,6 +34,34 @@ class AuthFlowTest {
     @MockitoBean JavaMailSender mail;
 
     @Test
+    void repeatedWrongPasswordsAreTemporarilyBlocked() throws Exception {
+        String email = "locked@o365.fcu.edu.tw";
+        db.update("INSERT INTO user_account (email, password_hash, role, email_verified_at, account_status) VALUES (?, ?, 'STUDENT', CURRENT_TIMESTAMP, 'ACTIVE')",
+            email, new BCryptPasswordEncoder().encode("correct-pass-123"));
+        for (int i = 0; i < 4; i++) {
+            mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + email + "\",\"password\":\"wrong-pass\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.remainingAttempts").value(4 - i));
+        }
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"" + email + "\",\"password\":\"wrong-pass\"}"))
+            .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("LOGIN_LOCKED"))
+            .andExpect(jsonPath("$.lockedUntil").exists());
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"" + email + "\",\"password\":\"correct-pass-123\"}"))
+            .andExpect(status().isTooManyRequests());
+        var now = java.time.LocalDateTime.now(java.time.ZoneOffset.UTC);
+        db.update("UPDATE login_attempt SET blocked_until = ?, window_started_at = ? WHERE attempt_key = ?",
+            now.minusMinutes(1), now.minusMinutes(16), LoginAttemptLimiter.sourceKey(email));
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"" + email + "\",\"password\":\"correct-pass-123\"}"))
+            .andExpect(status().isOk());
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM login_attempt WHERE attempt_key = ?", Integer.class,
+            LoginAttemptLimiter.sourceKey(email))).isZero();
+    }
+
+    @Test
     void verifiedSessionAndSupervisorDormScope() throws Exception {
         String credentials = "{\"email\":\"student01@o365.fcu.edu.tw\",\"password\":\"example-pass-123\"}";
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(credentials))
