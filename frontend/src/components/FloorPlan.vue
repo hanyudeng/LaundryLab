@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import MachineCard from './MachineCard.vue'
+import { assignCells, columnPercent, rowsToDraw } from '../utils/floorGrid'
 
 const props = defineProps({
   machines: { type: Array, required: true },
@@ -8,27 +9,47 @@ const props = defineProps({
   activeStatus: { type: String, default: '全部' },
   searchText: { type: String, default: '' },
   showSignal: { type: Boolean, default: true },
+  linkReports: { type: Boolean, default: false },
+  // 學生用：卡片比較窄、每排比較矮；機台的格子位置完全一樣
+  compact: { type: Boolean, default: false },
 })
 
-const placed = computed(() => [...props.machines].sort((a, b) => a.id - b.id).map((machine, index) => ({
-  ...machine,
-  x: machine.layoutX ?? (index % 3 === 0 ? 18 : index % 3 === 1 ? 50 : 82),
-  y: machine.layoutY ?? (index < 3 ? 31 : 76 + Math.floor((index - 3) / 3) * 20),
-  muted: (props.activeStatus !== '全部' && props.activeStatus !== machine.status)
-    || !machine.code.toLowerCase().includes(props.searchText.trim().toLowerCase()),
-})))
+// 每一排固定高度，排數規則跟管理員編輯時的小平面圖一樣，高度跟著排數撐開
+// 學生的精簡卡片比較矮，每排也跟著矮一點，平面圖才不會顯得空
+const rowHeight = computed(() => (props.compact ? 150 : 190))
+const PAD_TOP = 46
+const PAD_BOTTOM = 14
 
-const planHeight = computed(() => placed.value.some((m) => m.y > 85) ? '660px' : '440px')
+const cells = computed(() => assignCells(props.machines))
+const rowCount = computed(() => rowsToDraw(cells.value.values()))
+
+const placed = computed(() => [...props.machines].sort((a, b) => a.id - b.id).map((machine) => {
+  const cell = cells.value.get(machine.id)
+  return {
+    ...machine,
+    left: columnPercent(cell.col),
+    top: PAD_TOP + (cell.row + 0.5) * rowHeight.value,
+    muted: (props.activeStatus !== '全部' && props.activeStatus !== machine.status)
+      || !machine.code.toLowerCase().includes(props.searchText.trim().toLowerCase()),
+  }
+}))
+
+const planHeight = computed(() => `${PAD_TOP + rowCount.value * rowHeight.value + PAD_BOTTOM}px`)
+
+// 左右兩側的入口固定在第 1、2 排中間，加排時不會跟著往下移
+const entranceStyle = computed(() => (['LEFT', 'RIGHT'].includes(props.entranceSide)
+  ? { top: `${PAD_TOP + rowHeight.value}px`, transform: 'translateY(-50%)' }
+  : {}))
 </script>
 
 <template>
   <div class="plan-scroll" role="region" tabindex="0" aria-label="洗衣間平面圖，左右滑動查看所有機台">
-    <div class="floor-plan" :style="{ height: planHeight }" role="group" aria-label="洗衣間機台位置圖">
+    <div class="floor-plan" :class="{ compact }" :style="{ height: planHeight }" role="group" aria-label="洗衣間機台位置圖">
       <div class="windows"><span>窗戶</span><span>窗戶</span></div>
-      <div class="entrance" :class="entranceSide.toLowerCase()"><span>入口</span></div>
+      <div class="entrance" :class="entranceSide.toLowerCase()" :style="entranceStyle"><span>入口</span></div>
       <div v-for="machine in placed" v-show="!machine.muted" :key="machine.id" class="machine-slot"
-        :style="{ left: machine.x + '%', top: machine.y + '%' }">
-        <MachineCard :machine="machine" :show-signal="showSignal">
+        :style="{ left: machine.left + '%', top: machine.top + 'px' }">
+        <MachineCard :machine="machine" :show-signal="showSignal" :link-reports="linkReports" :compact="compact">
           <template #action><slot name="action" :machine="machine" /></template>
         </MachineCard>
       </div>
@@ -48,4 +69,5 @@ const planHeight = computed(() => placed.value.some((m) => m.y > 85) ? '660px' :
 .entrance.top { top: -3px; left: 43%; width: 90px; border-bottom: 3px solid #7ea5b8; padding: 5px; }
 .entrance.bottom { bottom: -3px; left: 43%; width: 90px; border-top: 3px solid #7ea5b8; padding: 5px; }
 .machine-slot { position: absolute; transform: translate(-50%, -50%); z-index: 1; width: 270px; }
+.floor-plan.compact .machine-slot { width: 255px; }
 </style>

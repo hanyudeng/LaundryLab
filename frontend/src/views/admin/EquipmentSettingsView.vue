@@ -1,12 +1,15 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useFacilitiesStore } from '../../stores/facilities'
+import LayoutGridPicker from '../../components/LayoutGridPicker.vue'
+import ListEmpty from '../../components/ListEmpty.vue'
+import { MAX_ROWS, assignCells, cellPosition, nearestCell } from '../../utils/floorGrid'
 
 const facilitiesStore = useFacilitiesStore()
 let refreshTimer
 onMounted(() => {
   facilitiesStore.load()
-  refreshTimer = window.setInterval(() => { if (!document.hidden && !selectionMode.value && !editingItem.value && !showAddMachineModal.value && !showBatchConfirmModal.value) facilitiesStore.load() }, 5000)
+  refreshTimer = window.setInterval(() => { if (!document.hidden && !editingItem.value && !showAddMachineModal.value) facilitiesStore.load() }, 5000)
 })
 onUnmounted(() => window.clearInterval(refreshTimer))
 const actionError = ref('')
@@ -67,174 +70,73 @@ const roomFilterOptions = computed(() => {
   return facilitiesStore.rooms
 })
 
-// ------- 批次選取／啟用停用 -------
+// ------- 樹狀表格：收合、數量、洗程 -------
 
-const selectedDormitoryIds = ref([])
-const selectedRoomIds = ref([])
-const selectedMachineIds = ref([])
+// 預設只展開到洗衣間：宿舍預設打開、洗衣間預設收起來，點了才看到底下的機台。
+// 有在搜尋或篩選時一律展開，才看得到結果
+const collapsedDorms = ref(new Set()) // 被收起來的宿舍（預設沒有）
+const expandedRooms = ref(new Set()) // 被打開的洗衣間（預設沒有）
+function toggleSet(setRef, id) {
+  const next = new Set(setRef.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  setRef.value = next
+}
+const toggleDorm = (id) => toggleSet(collapsedDorms, id)
+const toggleRoom = (id) => toggleSet(expandedRooms, id)
+const isDormOpen = (id) => hasActiveQuery.value || !collapsedDorms.value.has(id)
+const isRoomOpen = (id) => hasActiveQuery.value || expandedRooms.value.has(id)
 
-function roomIdsOfDormitory(dormitoryId) {
-  return roomsOf(dormitoryId).map((r) => r.id)
+// 收起來也看得出裡面有什麼：宿舍顯示幾間、幾台；洗衣間顯示幾台、幾台停用
+function dormCountText(dormitoryId) {
+  const roomIds = roomsOf(dormitoryId).map((r) => r.id)
+  const machineCount = facilitiesStore.machines.filter((m) => roomIds.includes(m.roomId)).length
+  return `${roomIds.length} 間 · ${machineCount} 台`
+}
+function roomCountText(roomId) {
+  const machines = facilitiesStore.machines.filter((m) => m.roomId === roomId)
+  const off = machines.filter((m) => !m.isActive).length
+  return off ? `${machines.length} 台（${off} 台停用）` : `${machines.length} 台`
 }
 
-function machineIdsOfRoom(roomId) {
-  return facilitiesStore.machines.filter((m) => m.roomId === roomId).map((m) => m.id)
-}
-
-function machineIdsOfDormitory(dormitoryId) {
-  return roomIdsOfDormitory(dormitoryId).flatMap((roomId) => machineIdsOfRoom(roomId))
-}
-
-function addIds(targetRef, ids) {
-  ids.forEach((id) => {
-    if (!targetRef.value.includes(id)) targetRef.value.push(id)
-  })
-}
-
-function removeIds(targetRef, ids) {
-  targetRef.value = targetRef.value.filter((id) => !ids.includes(id))
-}
-
-function isDormitorySelected(id) {
-  return selectedDormitoryIds.value.includes(id)
-}
-
-function isRoomSelected(id) {
-  return selectedRoomIds.value.includes(id)
-}
-
-function isMachineSelected(id) {
-  return selectedMachineIds.value.includes(id)
-}
-
-// 勾選宿舍＝連同它底下所有洗衣間、機台一起選取／取消
-function toggleDormitorySelected(dormitory) {
-  const roomIds = roomIdsOfDormitory(dormitory.id)
-  const machineIds = machineIdsOfDormitory(dormitory.id)
-  if (isDormitorySelected(dormitory.id)) {
-    removeIds(selectedDormitoryIds, [dormitory.id])
-    removeIds(selectedRoomIds, roomIds)
-    removeIds(selectedMachineIds, machineIds)
-  } else {
-    addIds(selectedDormitoryIds, [dormitory.id])
-    addIds(selectedRoomIds, roomIds)
-    addIds(selectedMachineIds, machineIds)
-  }
-}
-
-// 勾選洗衣間＝連同它底下所有機台一起選取／取消；取消時連帶取消父層宿舍的「整棟已選」狀態
-function toggleRoomSelected(room) {
-  const machineIds = machineIdsOfRoom(room.id)
-  if (isRoomSelected(room.id)) {
-    removeIds(selectedRoomIds, [room.id])
-    removeIds(selectedMachineIds, machineIds)
-    removeIds(selectedDormitoryIds, [room.dormitoryId])
-  } else {
-    addIds(selectedRoomIds, [room.id])
-    addIds(selectedMachineIds, machineIds)
-  }
-}
-
-// 勾選機台：取消時連帶取消父層洗衣間／宿舍的「整組已選」狀態
-function toggleMachineSelected(machine) {
-  if (isMachineSelected(machine.id)) {
-    removeIds(selectedMachineIds, [machine.id])
-    const room = roomOf(machine.roomId)
-    if (room) {
-      removeIds(selectedRoomIds, [room.id])
-      removeIds(selectedDormitoryIds, [room.dormitoryId])
-    }
-  } else {
-    addIds(selectedMachineIds, [machine.id])
-  }
-}
-
-const selectedCount = computed(
-  () => selectedDormitoryIds.value.length + selectedRoomIds.value.length + selectedMachineIds.value.length
-)
-
-function clearSelection() {
-  selectedDormitoryIds.value = []
-  selectedRoomIds.value = []
-  selectedMachineIds.value = []
-}
-
-// 平常不顯示勾選框；按下「啟用」或「停用」才進入選取模式，勾選框才出現
-const selectionMode = ref(null) // null｜'enable'｜'disable'
-
-function enterSelectionMode(mode) {
-  selectionMode.value = mode
-  clearSelection()
-}
-
-function cancelSelectionMode() {
-  selectionMode.value = null
-  clearSelection()
-}
-
-// 勾完按「確認」先跳視窗列出會被影響的項目，使用者在視窗裡再按一次才真的套用
-const showBatchConfirmModal = ref(false)
-
-const selectionSummaryLines = computed(() => {
-  const lines = []
-  selectedDormitoryIds.value.forEach((id) => {
-    const dormitory = facilitiesStore.dormitories.find((d) => d.id === id)
-    if (dormitory) lines.push(`宿舍：${dormitory.name}`)
-  })
-  selectedRoomIds.value.forEach((id) => {
-    const room = roomOf(id)
-    if (room) lines.push(`洗衣間：${room.name}`)
-  })
-  selectedMachineIds.value.forEach((id) => {
-    const machine = facilitiesStore.machines.find((m) => m.id === id)
-    if (machine) lines.push(`機台：${machine.code}`)
-  })
-  return lines
+// 目前畫面上（套用篩選後）有幾棟、幾間、幾台
+const summaryText = computed(() => {
+  const rooms = visibleDormitories.value.flatMap((d) => visibleRoomsOf(d.id))
+  const machineCount = rooms.reduce((sum, r) => sum + machinesOfRoom(r.id).length, 0)
+  return `${visibleDormitories.value.length} 棟宿舍 · ${rooms.length} 間洗衣間 · ${machineCount} 台機台`
 })
 
-function openBatchConfirm() {
-  if (selectedCount.value === 0) return
-  showBatchConfirmModal.value = true
-}
-
-function closeBatchConfirm() {
-  showBatchConfirmModal.value = false
-}
-
-async function applyBatchConfirm() {
-  const isActive = selectionMode.value === 'enable'
-  try {
-    for (const id of selectedDormitoryIds.value) await facilitiesStore.setDormitoryActive(id, isActive)
-    for (const id of selectedRoomIds.value) await facilitiesStore.setRoomActive(id, isActive)
-    for (const id of selectedMachineIds.value) await facilitiesStore.setMachineActive(id, isActive)
-  } catch {
-    actionError.value = '更新失敗，請重新載入確認狀態'
-    return
-  }
-  showBatchConfirmModal.value = false
-  selectionMode.value = null
-  clearSelection()
-}
+const cycleText = (machine) => `${Math.round(machine.defaultCycleSeconds / 60)} 分`
+const operationClass = { AVAILABLE: 'ok', RUNNING: 'running', MAINTENANCE: 'repair', REPORTED: 'pending' }
 
 // ------- 行內新增宿舍 -------
 
 const showAddDormitoryRow = ref(false)
 const newDormitoryName = ref('')
+const newDormitoryError = ref('')
 
-function openAddDormitoryRow() {
+async function openAddDormitoryRow() {
   showAddDormitoryRow.value = true
   newDormitoryName.value = ''
+  newDormitoryError.value = ''
+  // 新增宿舍的欄位在列表最下面，從右上角按的時候捲過去，游標直接放進去
+  await nextTick()
+  const input = document.getElementById('new-dormitory-name')
+  input?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  input?.focus({ preventScroll: true })
 }
 
 function cancelAddDormitory() {
   showAddDormitoryRow.value = false
   newDormitoryName.value = ''
+  newDormitoryError.value = ''
 }
 
 async function submitAddDormitory() {
   const name = newDormitoryName.value.trim()
+  newDormitoryError.value = name ? '' : '請填寫宿舍名稱'
   if (!name) return
-  try { await facilitiesStore.addDormitory(name) } catch { actionError.value = '新增宿舍失敗'; return }
+  try { await facilitiesStore.addDormitory(name) } catch { newDormitoryError.value = '新增宿舍失敗，請稍後再試'; return }
   cancelAddDormitory()
 }
 
@@ -243,11 +145,13 @@ async function submitAddDormitory() {
 const addRoomForDormitoryId = ref(null)
 const newRoomName = ref('')
 const newRoomLocation = ref('')
+const newRoomError = ref('')
 
 function openAddRoomRow(dormitoryId) {
   addRoomForDormitoryId.value = dormitoryId
   newRoomName.value = ''
   newRoomLocation.value = ''
+  newRoomError.value = ''
 }
 
 function cancelAddRoom() {
@@ -256,31 +160,54 @@ function cancelAddRoom() {
 
 async function submitAddRoom(dormitoryId) {
   const name = newRoomName.value.trim()
+  newRoomError.value = name ? '' : '請填寫洗衣間名稱'
   if (!name) return
-  try { await facilitiesStore.addRoom(dormitoryId, name, newRoomLocation.value.trim()) } catch { actionError.value = '新增洗衣間失敗'; return }
+  try { await facilitiesStore.addRoom(dormitoryId, name, newRoomLocation.value.trim()) } catch { newRoomError.value = '新增洗衣間失敗，請稍後再試'; return }
   cancelAddRoom()
 }
 
-// ------- 新增機台（右上角按鈕，宿舍／洗衣間只能下拉選現有的） -------
+// 每個欄位各自的錯誤訊息，改了那個欄位就把它的錯誤拿掉
+function withoutKey(errors, key) {
+  const { [key]: _removed, ...rest } = errors
+  return rest
+}
+
+function cycleMinutesError(value) {
+  if (value === '' || value == null) return '請填寫預設洗程分鐘數'
+  const minutes = Number(value)
+  if (!Number.isInteger(minutes) || minutes <= 0) return '洗程分鐘數必須是大於 0 的整數'
+  return ''
+}
+
+// ------- 新增機台（從洗衣間底下的「＋ 新增機台」打開，宿舍和洗衣間自動帶好） -------
 
 const showAddMachineModal = ref(false)
 const addMachineDormitoryId = ref('')
 const addMachineRoomId = ref('')
 const addMachineCode = ref('')
 const addMachineCycleMinutes = ref('')
-const addMachineError = ref('')
+const addMachinePosition = ref(null)
+const addMachineErrors = ref({}) // dormitory、room、code、cycle、position
+const addMachineSubmitError = ref('')
 
 const addMachineRoomOptions = computed(() => {
   if (!addMachineDormitoryId.value) return []
   return roomsOf(Number(addMachineDormitoryId.value))
 })
 
-function openAddMachineModal() {
-  addMachineDormitoryId.value = dormitoryFilter.value || ''
-  addMachineRoomId.value = ''
+const addMachineRoomMachines = computed(() => {
+  if (!addMachineRoomId.value) return []
+  return facilitiesStore.machines.filter((m) => m.roomId === Number(addMachineRoomId.value))
+})
+
+function openAddMachineModal(dormitoryId, roomId) {
+  addMachineDormitoryId.value = String(dormitoryId)
+  addMachineRoomId.value = String(roomId)
   addMachineCode.value = ''
   addMachineCycleMinutes.value = ''
-  addMachineError.value = ''
+  addMachinePosition.value = null
+  addMachineErrors.value = {}
+  addMachineSubmitError.value = ''
   showAddMachineModal.value = true
 }
 
@@ -288,20 +215,42 @@ function closeAddMachineModal() {
   showAddMachineModal.value = false
 }
 
+function clearAddMachineError(field) {
+  addMachineErrors.value = withoutKey(addMachineErrors.value, field)
+}
+
+function onAddMachineDormitoryChange() {
+  addMachineRoomId.value = ''
+  addMachinePosition.value = null
+  clearAddMachineError('dormitory')
+}
+
+function onAddMachineRoomChange() {
+  addMachinePosition.value = null
+  clearAddMachineError('room')
+}
+
+watch(addMachinePosition, (position) => { if (position) clearAddMachineError('position') })
+
 async function submitAddMachine() {
-  addMachineError.value = ''
   const roomId = Number(addMachineRoomId.value)
   const code = addMachineCode.value.trim()
-  if (!roomId || !code) return
+  const errors = {}
+  if (!addMachineDormitoryId.value) errors.dormitory = '請選擇宿舍'
+  if (!roomId) errors.room = '請選擇洗衣間'
+  if (!code) errors.code = '請填寫機台編號'
+  else if (facilitiesStore.machines.some((m) => m.roomId === roomId && m.code === code)) errors.code = '這個洗衣間已有這個編號'
+  const cycleError = cycleMinutesError(addMachineCycleMinutes.value)
+  if (cycleError) errors.cycle = cycleError
+  if (roomId && !addMachinePosition.value) errors.position = '請在平面圖上點選位置'
+  addMachineErrors.value = errors
+  addMachineSubmitError.value = ''
+  if (Object.keys(errors).length) return
 
-  const duplicate = facilitiesStore.machines.some((m) => m.roomId === roomId && m.code === code)
-  if (duplicate) {
-    addMachineError.value = '已有這個編號'
-    return
-  }
-
-  const minutes = Number(addMachineCycleMinutes.value) || 0
-  try { await facilitiesStore.addMachine(roomId, code, minutes * 60) } catch { addMachineError.value = '新增失敗，請檢查資料'; return }
+  const minutes = Number(addMachineCycleMinutes.value)
+  try {
+    await facilitiesStore.addMachine(roomId, code, minutes * 60, addMachinePosition.value.x, addMachinePosition.value.y)
+  } catch { addMachineSubmitError.value = '新增失敗，請稍後再試'; return }
 
   // 新增完直接把篩選切到這個洗衣間，馬上看到結果
   dormitoryFilter.value = addMachineDormitoryId.value
@@ -316,12 +265,32 @@ const editingItem = ref(null) // { level: 'dormitory'|'room'|'machine', id, room
 const editName = ref('')
 const editLocation = ref('')
 const editEntrance = ref('RIGHT')
-const editLayoutX = ref('')
-const editLayoutY = ref('')
+const editPosition = ref(null)
 const editCode = ref('')
 const editCycleMinutes = ref('')
 const editReason = ref('')
-const editError = ref('')
+const editActive = ref(true) // 狀態：true 啟用中、false 已停用
+const editErrors = ref({}) // name、code、cycle、position、reason
+const editSubmitError = ref('')
+
+function clearEditError(field) {
+  editErrors.value = withoutKey(editErrors.value, field)
+}
+
+watch(editPosition, (position) => { if (position) clearEditError('position') })
+
+function resetEditErrors() {
+  editErrors.value = {}
+  editSubmitError.value = ''
+}
+
+// 選「已停用」時，提醒會影響到哪些東西
+const editDisableHint = computed(() => {
+  if (!editingItem.value || editActive.value) return ''
+  if (editingItem.value.level === 'dormitory') return '停用後，學生和舍監會看不到這棟宿舍，以及底下所有洗衣間和機台。'
+  if (editingItem.value.level === 'room') return '停用後，學生和舍監會看不到這間洗衣間，以及底下所有機台。'
+  return '停用後，學生和舍監會看不到這台機台，也不會再接受它的訊號。'
+})
 
 const editModalTitle = computed(() => {
   if (!editingItem.value) return ''
@@ -333,59 +302,104 @@ const editModalTitle = computed(() => {
 function openEditDormitory(dormitory) {
   editingItem.value = { level: 'dormitory', id: dormitory.id }
   editName.value = dormitory.name
-  editError.value = ''
+  editActive.value = dormitory.isActive
+  editReason.value = ''
+  resetEditErrors()
 }
 
 function openEditRoom(room) {
   editingItem.value = { level: 'room', id: room.id }
   editName.value = room.name
+  editActive.value = room.isActive
   editLocation.value = room.location || ''
   editEntrance.value = room.entranceSide || 'RIGHT'
-  editError.value = ''
+  editReason.value = ''
+  resetEditErrors()
+}
+
+const editRoomMachines = computed(() => {
+  if (!editingItem.value || editingItem.value.level !== 'machine') return []
+  return facilitiesStore.machines.filter((m) => m.roomId === editingItem.value.roomId)
+})
+
+// 機台目前在平面圖上的那一格；停用中的機台不在平面圖上，原本存的格子沒被別台佔走才沿用
+function currentGridPosition(machine) {
+  const active = facilitiesStore.machines.filter((m) => m.roomId === machine.roomId && m.isActive)
+  const cells = assignCells(active)
+  let cell = cells.get(machine.id)
+  if (!cell && machine.layoutX != null && machine.layoutY != null) {
+    const saved = nearestCell(machine.layoutX, machine.layoutY)
+    const taken = [...cells.values()].some((c) => c.col === saved.col && c.row === saved.row)
+    if (!taken) cell = saved
+  }
+  return cell && cell.row < MAX_ROWS ? cellPosition(cell.col, cell.row) : null
 }
 
 function openEditMachine(machine) {
   editingItem.value = { level: 'machine', id: machine.id, roomId: machine.roomId }
   editCode.value = machine.code
+  editActive.value = machine.isActive
   editCycleMinutes.value = String(Math.round(machine.defaultCycleSeconds / 60))
   editReason.value = ''
-  editLayoutX.value = machine.layoutX ?? ''
-  editLayoutY.value = machine.layoutY ?? ''
-  editError.value = ''
+  editPosition.value = currentGridPosition(machine)
+  resetEditErrors()
 }
 
 function closeEditModal() {
   editingItem.value = null
 }
 
+function validateEdit(level, id) {
+  const errors = {}
+  if (level === 'dormitory' && !editName.value.trim()) errors.name = '請填寫宿舍名稱'
+  if (level === 'room' && !editName.value.trim()) errors.name = '請填寫洗衣間名稱'
+  if (level === 'machine') {
+    const code = editCode.value.trim()
+    if (!code) errors.code = '請填寫機台編號'
+    else if (facilitiesStore.machines.some((m) => m.roomId === editingItem.value.roomId && m.code === code && m.id !== id)) {
+      errors.code = '這個洗衣間已有這個編號'
+    }
+    const cycleError = cycleMinutesError(editCycleMinutes.value)
+    if (cycleError) errors.cycle = cycleError
+    // 停用的機台不會出現在平面圖上，不用選位置；啟用時才要選
+    if (editActive.value && !editPosition.value) errors.position = '請在平面圖上點選位置'
+  }
+  if (!editReason.value.trim()) errors.reason = '請填寫變更原因'
+  return errors
+}
+
 async function submitEdit() {
   const { level, id } = editingItem.value
+  editErrors.value = validateEdit(level, id)
+  editSubmitError.value = ''
+  if (Object.keys(editErrors.value).length) return
 
-  if (level === 'dormitory') {
-    try { await facilitiesStore.updateDormitory(id, { name: editName.value.trim() }) } catch { editError.value = '更新失敗'; return }
-  } else if (level === 'room') {
-    try { await facilitiesStore.updateRoom(id, {
-      name: editName.value.trim(),
-      location: editLocation.value.trim(),
-      entranceSide: editEntrance.value,
-    }) } catch { editError.value = '更新失敗'; return }
-  } else if (level === 'machine') {
-    if (!editReason.value.trim()) {
-      editError.value = '請填寫變更原因'
-      return
+  const reason = editReason.value.trim()
+  try {
+    if (level === 'dormitory') {
+      await facilitiesStore.updateDormitory(id, { name: editName.value.trim(), isActive: editActive.value, reason })
+    } else if (level === 'room') {
+      await facilitiesStore.updateRoom(id, {
+        name: editName.value.trim(),
+        location: editLocation.value.trim(),
+        entranceSide: editEntrance.value,
+        isActive: editActive.value,
+        reason,
+      })
+    } else {
+      await facilitiesStore.updateMachine(id, {
+        code: editCode.value.trim(),
+        defaultCycleSeconds: Number(editCycleMinutes.value) * 60,
+        isActive: editActive.value,
+        reason,
+        // 停用時沒選位置就不送，後端會保留原本存的位置
+        layoutX: editPosition.value?.x,
+        layoutY: editPosition.value?.y,
+      })
     }
-    const code = editCode.value.trim()
-    const duplicate = facilitiesStore.machines.some(
-      (m) => m.roomId === editingItem.value.roomId && m.code === code && m.id !== id
-    )
-    if (duplicate) {
-      editError.value = '已有這個編號'
-      return
-    }
-    const minutes = Number(editCycleMinutes.value) || 0
-    try { await facilitiesStore.updateMachine(id, { code, defaultCycleSeconds: minutes * 60, reason: editReason.value.trim(),
-      layoutX: editLayoutX.value === '' ? null : Number(editLayoutX.value),
-      layoutY: editLayoutY.value === '' ? null : Number(editLayoutY.value) }) } catch { editError.value = '更新失敗'; return }
+  } catch {
+    editSubmitError.value = '更新失敗，請稍後再試'
+    return
   }
 
   closeEditModal()
@@ -395,181 +409,127 @@ async function submitEdit() {
 <template>
   <div class="settings-view">
     <p v-if="facilitiesStore.error || actionError" role="alert">{{ facilitiesStore.error || actionError }} <button type="button" @click="facilitiesStore.load()">重試</button></p>
-    <div class="page-head">
-      <h1>設備總覽</h1>
-    </div>
 
-    <!-- 篩選、搜尋、新增機台靠右排 -->
-    <div class="action-bar">
-      <select v-model="dormitoryFilter" class="filter-select" @change="roomFilter = ''">
-        <option value="">全部宿舍</option>
-        <option v-for="d in facilitiesStore.dormitories" :key="d.id" :value="String(d.id)">
-          {{ d.name }}
-        </option>
-      </select>
-
-      <select v-model="roomFilter" class="filter-select">
-        <option value="">全部洗衣間</option>
-        <option v-for="r in roomFilterOptions" :key="r.id" :value="String(r.id)">
-          {{ r.name }}
-        </option>
-      </select>
-
-      <div class="search-box">
-        <span class="material-symbols-outlined">search</span>
-        <input v-model="search" placeholder="搜尋機台編號" />
+    <section class="data-panel">
+      <!-- 篩選都用下拉框，跟其他列表一樣靠右。要啟用或停用，到每一列的「編輯」裡改 -->
+      <div class="filter-row">
+        <label>宿舍
+          <select v-model="dormitoryFilter" @change="roomFilter = ''">
+            <option value="">全部宿舍</option>
+            <option v-for="d in facilitiesStore.dormitories" :key="d.id" :value="String(d.id)">{{ d.name }}</option>
+          </select>
+        </label>
+        <label>洗衣間
+          <select v-model="roomFilter">
+            <option value="">全部洗衣間</option>
+            <option v-for="r in roomFilterOptions" :key="r.id" :value="String(r.id)">{{ r.name }}</option>
+          </select>
+        </label>
+        <label>狀態
+          <select v-model="statusFilter">
+            <option value="全部">全部狀態</option>
+            <option value="啟用中">啟用中</option>
+            <option value="已停用">已停用</option>
+          </select>
+        </label>
+        <label>搜尋機台
+          <input v-model="search" type="search" placeholder="輸入機台編號" />
+        </label>
       </div>
-
-      <button type="button" class="add-btn" @click="openAddMachineModal">
-        <span class="material-symbols-outlined">add</span>
-        新增
-      </button>
-    </div>
-
-    <!-- 啟用狀態篩選 chip 跟 啟用／停用操作同一排 -->
-    <div class="filters">
-      <button
-        v-for="s in ['全部', '啟用中', '已停用']"
-        :key="s"
-        type="button"
-        class="chip"
-        :class="{ selected: statusFilter === s }"
-        @click="statusFilter = s"
-      >
-        {{ s }}
-      </button>
-
-      <div class="status-actions">
-        <template v-if="selectionMode">
-          <span class="selected-count">已選取 {{ selectedCount }} 筆</span>
-          <button
-            type="button"
-            class="btn"
-            :class="selectionMode === 'enable' ? 'enable' : 'disable'"
-            :disabled="selectedCount === 0"
-            @click="openBatchConfirm"
-          >
-            確認{{ selectionMode === 'enable' ? '啟用' : '停用' }}
-          </button>
-          <button type="button" class="btn ghost" @click="cancelSelectionMode">取消</button>
-        </template>
-        <template v-else>
-          <button type="button" class="btn enable" @click="enterSelectionMode('enable')">啟用</button>
-          <button type="button" class="btn disable" @click="enterSelectionMode('disable')">停用</button>
-        </template>
-      </div>
-    </div>
-
-    <div class="dorm-list">
-      <section v-for="d in visibleDormitories" :key="d.id" class="dorm-section">
-        <!-- 宿舍是大標題 -->
-        <div class="dorm-header">
-          <div class="title-group">
-            <input
-              v-if="selectionMode"
-              type="checkbox"
-              class="row-check"
-              :checked="isDormitorySelected(d.id)"
-              @change="toggleDormitorySelected(d)"
-            />
-            <span class="dorm-name">{{ d.name }}</span>
-            <span class="status-badge" :class="{ active: d.isActive }">
-              {{ d.isActive ? '啟用中' : '已停用' }}
-            </span>
-          </div>
-          <div class="row-actions">
-            <button type="button" class="icon-btn" @click="openEditDormitory(d)">
-              <span class="material-symbols-outlined">edit</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- 洗衣間是副標題 -->
-        <div v-for="r in visibleRoomsOf(d.id)" :key="r.id" class="room-block">
-          <div class="room-header">
-            <div class="title-group">
-              <input
-                v-if="selectionMode"
-                type="checkbox"
-                class="row-check"
-                :checked="isRoomSelected(r.id)"
-                @change="toggleRoomSelected(r)"
-              />
-              <span class="room-name">{{ r.name }}</span>
-              <span class="status-badge small" :class="{ active: r.isActive }">
-                {{ r.isActive ? '啟用中' : '已停用' }}
-              </span>
-            </div>
-            <div class="row-actions">
-              <button type="button" class="icon-btn" @click="openEditRoom(r)">
-                <span class="material-symbols-outlined">edit</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="machine-list">
-            <div
-              v-for="m in machinesOfRoom(r.id)"
-              :key="m.id"
-              class="machine-row"
-              :class="{ inactive: !m.isActive }"
-            >
-              <div class="machine-info">
-                <input
-                  v-if="selectionMode"
-                  type="checkbox"
-                  class="row-check"
-                  :checked="isMachineSelected(m.id)"
-                  @change="toggleMachineSelected(m)"
-                />
-                <span class="machine-code">{{ m.code }}</span>
-                <span class="status-badge" :class="{ active: m.isActive }">
-                  {{ m.isActive ? '啟用中' : '已停用' }}
-                </span>
-                <span v-if="m.isActive" class="operation-badge" :class="m.operationStatus?.toLowerCase()">
-                  {{ operationLabels[m.operationStatus] || '可用' }}
-                </span>
-              </div>
-              <div class="row-actions">
-                <button type="button" class="icon-btn" @click="openEditMachine(m)">
-                  <span class="material-symbols-outlined">edit</span>
-                </button>
-              </div>
-            </div>
-            <p v-if="machinesOfRoom(r.id).length === 0" class="empty-hint">沒有符合條件的機台</p>
-          </div>
-        </div>
-
-        <p v-if="visibleRoomsOf(d.id).length === 0" class="empty-hint">這個宿舍沒有符合條件的洗衣間</p>
-
-        <!-- 行內新增洗衣間 -->
-        <div v-if="addRoomForDormitoryId === d.id" class="inline-add-form">
-          <input v-model="newRoomName" placeholder="洗衣間名稱" />
-          <input v-model="newRoomLocation" placeholder="位置（選填）" />
-          <div class="inline-add-actions">
-            <button type="button" class="btn secondary" @click="cancelAddRoom">取消</button>
-            <button type="button" class="btn" @click="submitAddRoom(d.id)">儲存</button>
-          </div>
-        </div>
-        <button v-else type="button" class="inline-add-link" @click="openAddRoomRow(d.id)">
-          ＋ 新增洗衣間
+      <div class="tree-summary">
+        <p class="result-count">{{ summaryText }}</p>
+        <button type="button" class="add-dorm-btn" @click="openAddDormitoryRow">
+          <span class="material-symbols-outlined">add</span>新增宿舍
         </button>
-      </section>
-
-      <p v-if="visibleDormitories.length === 0" class="empty">目前沒有資料</p>
-
-      <!-- 行內新增宿舍 -->
-      <div v-if="showAddDormitoryRow" class="inline-add-form">
-        <input v-model="newDormitoryName" placeholder="宿舍名稱" />
-        <div class="inline-add-actions">
-          <button type="button" class="btn secondary" @click="cancelAddDormitory">取消</button>
-          <button type="button" class="btn" @click="submitAddDormitory">儲存</button>
-        </div>
       </div>
-      <button v-else type="button" class="inline-add-link" @click="openAddDormitoryRow">
-        ＋ 新增宿舍
-      </button>
-    </div>
+
+      <!-- 樹狀表格：宿舍 › 洗衣間 › 機台，可以收合；欄位跟其他列表一樣對齊 -->
+      <div class="tree-table">
+        <div class="tree-row tree-head" aria-hidden="true">
+          <span>名稱</span><span>啟用</span><span>使用狀態</span><span>洗程</span><span></span>
+        </div>
+
+        <template v-for="d in visibleDormitories" :key="d.id">
+          <div class="tree-row dorm-row">
+            <div class="cell-name">
+              <button type="button" class="toggle" :aria-expanded="isDormOpen(d.id)" :aria-label="`${isDormOpen(d.id) ? '收合' : '展開'} ${d.name}`" @click="toggleDorm(d.id)">
+                <span class="material-symbols-outlined">{{ isDormOpen(d.id) ? 'expand_more' : 'chevron_right' }}</span>
+              </button>
+              <span class="name">{{ d.name }}</span>
+              <span class="count">{{ dormCountText(d.id) }}</span>
+            </div>
+            <div class="cell-active"><span class="state-tag" :class="d.isActive ? 'ok' : 'off'">{{ d.isActive ? '啟用中' : '已停用' }}</span></div>
+            <div class="cell-usage"></div><div class="cell-cycle"></div>
+            <div class="cell-edit">
+              <button type="button" class="icon-btn" :aria-label="`編輯 ${d.name}`" @click="openEditDormitory(d)"><span class="material-symbols-outlined">edit</span></button>
+            </div>
+          </div>
+
+          <template v-if="isDormOpen(d.id)">
+            <template v-for="r in visibleRoomsOf(d.id)" :key="r.id">
+              <div class="tree-row room-row">
+                <div class="cell-name">
+                  <button type="button" class="toggle" :aria-expanded="isRoomOpen(r.id)" :aria-label="`${isRoomOpen(r.id) ? '收合' : '展開'} ${r.name}`" @click="toggleRoom(r.id)">
+                    <span class="material-symbols-outlined">{{ isRoomOpen(r.id) ? 'expand_more' : 'chevron_right' }}</span>
+                  </button>
+                  <span class="name">{{ r.name }}</span>
+                  <span class="count">{{ roomCountText(r.id) }}</span>
+                </div>
+                <div class="cell-active"><span class="state-tag" :class="r.isActive ? 'ok' : 'off'">{{ r.isActive ? '啟用中' : '已停用' }}</span></div>
+                <div class="cell-usage"></div><div class="cell-cycle"></div>
+                <div class="cell-edit">
+                  <button type="button" class="icon-btn" :aria-label="`編輯 ${r.name}`" @click="openEditRoom(r)"><span class="material-symbols-outlined">edit</span></button>
+                </div>
+              </div>
+
+              <template v-if="isRoomOpen(r.id)">
+                <div v-for="m in machinesOfRoom(r.id)" :key="m.id" class="tree-row machine-row" :class="{ inactive: !m.isActive }">
+                  <div class="cell-name"><span class="name">{{ m.code }}</span></div>
+                  <div class="cell-active"><span class="state-tag" :class="m.isActive ? 'ok' : 'off'">{{ m.isActive ? '啟用中' : '已停用' }}</span></div>
+                  <div class="cell-usage">
+                    <span v-if="m.isActive" class="state-tag" :class="operationClass[m.operationStatus] || 'ok'">{{ operationLabels[m.operationStatus] || '可用' }}</span>
+                    <span v-else class="muted">—</span>
+                  </div>
+                  <div class="cell-cycle">{{ cycleText(m) }}</div>
+                  <div class="cell-edit">
+                    <button type="button" class="icon-btn" :aria-label="`編輯 ${m.code}`" @click="openEditMachine(m)"><span class="material-symbols-outlined">edit</span></button>
+                  </div>
+                </div>
+                <p v-if="machinesOfRoom(r.id).length === 0" class="tree-note level-2">沒有符合條件的機台</p>
+                <button type="button" class="inline-add-link level-2" @click="openAddMachineModal(d.id, r.id)">＋ 新增機台</button>
+              </template>
+            </template>
+
+            <p v-if="visibleRoomsOf(d.id).length === 0" class="tree-note level-1">這個宿舍沒有符合條件的洗衣間</p>
+
+            <!-- 行內新增洗衣間 -->
+            <div v-if="addRoomForDormitoryId === d.id" class="inline-add-form level-1">
+              <input v-model="newRoomName" placeholder="洗衣間名稱" aria-label="洗衣間名稱" @input="newRoomError = ''" />
+              <p v-if="newRoomError" class="field-error">⚠ {{ newRoomError }}</p>
+              <input v-model="newRoomLocation" placeholder="位置（選填）" aria-label="位置" />
+              <div class="inline-add-actions">
+                <button type="button" class="btn secondary" @click="cancelAddRoom">取消</button>
+                <button type="button" class="btn" @click="submitAddRoom(d.id)">儲存</button>
+              </div>
+            </div>
+            <button v-else type="button" class="inline-add-link level-1" @click="openAddRoomRow(d.id)">＋ 新增洗衣間</button>
+          </template>
+        </template>
+
+        <ListEmpty v-if="visibleDormitories.length === 0">{{ facilitiesStore.dormitories.length ? '沒有符合條件的資料' : '目前沒有資料' }}</ListEmpty>
+
+        <!-- 行內新增宿舍 -->
+        <div v-if="showAddDormitoryRow" class="inline-add-form level-0">
+          <input id="new-dormitory-name" v-model="newDormitoryName" placeholder="宿舍名稱" aria-label="宿舍名稱" @input="newDormitoryError = ''" />
+          <p v-if="newDormitoryError" class="field-error">⚠ {{ newDormitoryError }}</p>
+          <div class="inline-add-actions">
+            <button type="button" class="btn secondary" @click="cancelAddDormitory">取消</button>
+            <button type="button" class="btn" @click="submitAddDormitory">儲存</button>
+          </div>
+        </div>
+        <button v-else type="button" class="inline-add-link level-0" @click="openAddDormitoryRow">＋ 新增宿舍</button>
+      </div>
+    </section>
 
     <!-- 新增機台 Modal -->
     <Teleport to="body">
@@ -582,37 +542,49 @@ async function submitEdit() {
             </button>
           </div>
 
-          <form class="modal-form" @submit.prevent="submitAddMachine">
+          <form class="modal-form" novalidate @submit.prevent="submitAddMachine">
             <div class="field-group">
-              <label>宿舍</label>
-              <select v-model="addMachineDormitoryId" required @change="addMachineRoomId = ''">
+              <label for="add-machine-dormitory">宿舍</label>
+              <select id="add-machine-dormitory" v-model="addMachineDormitoryId" @change="onAddMachineDormitoryChange">
                 <option value="" disabled>請選擇宿舍</option>
                 <option v-for="d in facilitiesStore.dormitories" :key="d.id" :value="String(d.id)">
                   {{ d.name }}
                 </option>
               </select>
+              <p v-if="addMachineErrors.dormitory" class="field-error">⚠ {{ addMachineErrors.dormitory }}</p>
             </div>
 
             <div class="field-group">
-              <label>洗衣間</label>
-              <select v-model="addMachineRoomId" required :disabled="!addMachineDormitoryId">
+              <label for="add-machine-room">洗衣間</label>
+              <select id="add-machine-room" v-model="addMachineRoomId" :disabled="!addMachineDormitoryId" @change="onAddMachineRoomChange">
                 <option value="" disabled>請選擇洗衣間</option>
                 <option v-for="r in addMachineRoomOptions" :key="r.id" :value="String(r.id)">
                   {{ r.name }}
                 </option>
               </select>
+              <p v-if="addMachineErrors.room" class="field-error">⚠ {{ addMachineErrors.room }}</p>
             </div>
 
             <div class="field-group">
-              <label>機台編號</label>
-              <input v-model="addMachineCode" required placeholder="機台編號" />
-              <p v-if="addMachineError" class="field-error">{{ addMachineError }}</p>
+              <label for="add-machine-code">機台編號</label>
+              <input id="add-machine-code" v-model="addMachineCode" placeholder="機台編號" @input="clearAddMachineError('code')" />
+              <p v-if="addMachineErrors.code" class="field-error">⚠ {{ addMachineErrors.code }}</p>
             </div>
 
             <div class="field-group">
-              <label>預設洗程（分鐘）</label>
-              <input v-model="addMachineCycleMinutes" type="number" required placeholder="分鐘" />
+              <label for="add-machine-cycle">預設洗程（分鐘）</label>
+              <input id="add-machine-cycle" v-model="addMachineCycleMinutes" type="number" min="1" step="1" placeholder="分鐘" @input="clearAddMachineError('cycle')" />
+              <p v-if="addMachineErrors.cycle" class="field-error">⚠ {{ addMachineErrors.cycle }}</p>
             </div>
+
+            <div v-if="addMachineRoomId" class="field-group">
+              <label>平面圖位置</label>
+              <LayoutGridPicker v-model="addMachinePosition" :machines="addMachineRoomMachines"
+                :current-label="addMachineCode.trim()" :entrance-side="roomOf(Number(addMachineRoomId))?.entranceSide || 'RIGHT'" />
+              <p v-if="addMachineErrors.position" class="field-error">⚠ {{ addMachineErrors.position }}</p>
+            </div>
+
+            <p v-if="addMachineSubmitError" class="field-error" role="alert">{{ addMachineSubmitError }}</p>
 
             <div class="modal-actions">
               <button type="button" class="btn secondary" @click="closeAddMachineModal">取消</button>
@@ -634,16 +606,18 @@ async function submitEdit() {
             </button>
           </div>
 
-          <form class="modal-form" @submit.prevent="submitEdit">
+          <form class="modal-form" novalidate @submit.prevent="submitEdit">
             <div v-if="editingItem.level === 'dormitory'" class="field-group">
-              <label>宿舍名稱</label>
-              <input v-model="editName" required placeholder="宿舍名稱" />
+              <label for="edit-dormitory-name">宿舍名稱</label>
+              <input id="edit-dormitory-name" v-model="editName" placeholder="宿舍名稱" @input="clearEditError('name')" />
+              <p v-if="editErrors.name" class="field-error">⚠ {{ editErrors.name }}</p>
             </div>
 
             <template v-else-if="editingItem.level === 'room'">
               <div class="field-group">
-                <label>洗衣間名稱</label>
-                <input v-model="editName" required placeholder="洗衣間名稱" />
+                <label for="edit-room-name">洗衣間名稱</label>
+                <input id="edit-room-name" v-model="editName" placeholder="洗衣間名稱" @input="clearEditError('name')" />
+                <p v-if="editErrors.name" class="field-error">⚠ {{ editErrors.name }}</p>
               </div>
               <div class="field-group">
                 <label>位置</label>
@@ -657,28 +631,43 @@ async function submitEdit() {
 
             <template v-else>
               <div class="field-group">
-                <label>機台編號</label>
-                <input v-model="editCode" required placeholder="機台編號" />
-                <p v-if="editError && editError !== '請填寫變更原因'" class="field-error">{{ editError }}</p>
+                <label for="edit-machine-code">機台編號</label>
+                <input id="edit-machine-code" v-model="editCode" placeholder="機台編號" @input="clearEditError('code')" />
+                <p v-if="editErrors.code" class="field-error">⚠ {{ editErrors.code }}</p>
               </div>
               <div class="field-group">
-                <label>預設洗程（分鐘）</label>
-                <input v-model="editCycleMinutes" type="number" required placeholder="分鐘" />
+                <label for="edit-machine-cycle">預設洗程（分鐘）</label>
+                <input id="edit-machine-cycle" v-model="editCycleMinutes" type="number" min="1" step="1" placeholder="分鐘" @input="clearEditError('cycle')" />
+                <p v-if="editErrors.cycle" class="field-error">⚠ {{ editErrors.cycle }}</p>
               </div>
-              <div class="field-group">
-                <label for="machine-edit-reason">請填寫變更原因</label>
-                <textarea id="machine-edit-reason" v-model="editReason" rows="3" maxlength="500" required placeholder="請輸入原因"></textarea>
-                <p v-if="editError === '請填寫變更原因'" class="field-error" role="alert">{{ editError }}</p>
-              </div>
-              <div class="field-group">
-                <label>平面圖位置 X（10–90）</label>
-                <input v-model="editLayoutX" type="number" min="10" max="90" placeholder="左右位置" />
-              </div>
-              <div class="field-group">
-                <label>平面圖位置 Y（10–90）</label>
-                <input v-model="editLayoutY" type="number" min="10" max="90" placeholder="上下位置" />
+              <div v-if="editActive" class="field-group">
+                <label>平面圖位置</label>
+                <LayoutGridPicker v-model="editPosition" :machines="editRoomMachines" :current-machine-id="editingItem.id"
+                  :current-label="editCode.trim()" :entrance-side="roomOf(editingItem.roomId)?.entranceSide || 'RIGHT'" />
+                <p v-if="editErrors.position" class="field-error">⚠ {{ editErrors.position }}</p>
               </div>
             </template>
+
+            <div class="field-group">
+              <label id="edit-active-label">狀態</label>
+              <div class="status-toggle" role="radiogroup" aria-labelledby="edit-active-label">
+                <label class="status-option" :class="{ checked: editActive }">
+                  <input v-model="editActive" type="radio" :value="true" name="edit-active" /> 啟用中
+                </label>
+                <label class="status-option" :class="{ checked: !editActive }">
+                  <input v-model="editActive" type="radio" :value="false" name="edit-active" /> 已停用
+                </label>
+              </div>
+              <p v-if="editDisableHint" class="field-hint">{{ editDisableHint }}</p>
+            </div>
+
+            <div class="field-group">
+              <label for="edit-reason">請填寫變更原因</label>
+              <textarea id="edit-reason" v-model="editReason" rows="3" maxlength="500" placeholder="請輸入原因" @input="clearEditError('reason')"></textarea>
+              <p v-if="editErrors.reason" class="field-error">⚠ {{ editErrors.reason }}</p>
+            </div>
+
+            <p v-if="editSubmitError" class="field-error" role="alert">{{ editSubmitError }}</p>
 
             <div class="modal-actions">
               <button type="button" class="btn secondary" @click="closeEditModal">取消</button>
@@ -689,293 +678,108 @@ async function submitEdit() {
       </div>
     </Teleport>
 
-    <!-- 批次啟用／停用確認 Modal -->
-    <Teleport to="body">
-      <div v-if="showBatchConfirmModal" class="modal-overlay" @click.self="closeBatchConfirm">
-        <div class="modal-card">
-          <div class="modal-head">
-            <h2>確認{{ selectionMode === 'enable' ? '啟用' : '停用' }}</h2>
-            <button type="button" class="icon-btn" aria-label="關閉" @click="closeBatchConfirm">
-              <span class="material-symbols-outlined">close</span>
-            </button>
-          </div>
-
-          <p class="batch-confirm-intro">
-            確定要{{ selectionMode === 'enable' ? '啟用' : '停用' }}以下 {{ selectedCount }} 筆項目嗎？
-          </p>
-          <ul class="batch-confirm-list">
-            <li v-for="(line, i) in selectionSummaryLines" :key="i">{{ line }}</li>
-          </ul>
-
-          <div class="modal-actions">
-            <button type="button" class="btn secondary" @click="closeBatchConfirm">取消</button>
-            <button
-              type="button"
-              class="btn"
-              :class="selectionMode === 'enable' ? 'enable' : 'disable'"
-              @click="applyBatchConfirm"
-            >
-              確認{{ selectionMode === 'enable' ? '啟用' : '停用' }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
   </div>
 </template>
 
 <style scoped>
-.page-head {
-  margin-bottom: 16px;
-}
-
-.page-head h1 {
-  font-size: 25px;
-  color: var(--navy);
-  margin: 0;
-}
-
-/* 篩選、搜尋、新增機台靠右排 */
-.action-bar {
-  display: flex;
+/* ── 樹狀表格：宿舍 › 洗衣間 › 機台，欄位跟其他列表一樣對齊 ── */
+.tree-table { margin-top: 8px; font-size: 14px; }
+.tree-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 96px 72px 44px;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
+  column-gap: 12px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  min-height: 44px;
 }
-
-.selected-count {
-  font-size: 14px;
+.tree-head {
+  min-height: 0;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--navy);
-  white-space: nowrap;
+  color: var(--muted);
 }
+/* 名稱不拆字；空間不夠時，數量換到下一行 */
+.cell-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; }
+.cell-name .name { white-space: nowrap; }
+.cell-name .count { color: var(--muted); font-size: 13px; }
+.cell-cycle { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cell-edit { display: flex; justify-content: flex-end; }
+.muted { color: var(--muted); }
 
-.add-btn {
-  display: flex;
+/* 收合按鈕 */
+.toggle {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--navy);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.toggle:hover { background: var(--sky); }
+.toggle .material-symbols-outlined { font-size: 20px; }
+
+/* 三層用縮排和字重區分：宿舍最大、洗衣間次之、機台一般 */
+.dorm-row { background: #f5f9fc; }
+.dorm-row .name { color: var(--navy); font-size: 16px; font-weight: 700; }
+.room-row .cell-name { padding-left: 24px; }
+.room-row .name { color: var(--navy); font-weight: 600; }
+.machine-row .cell-name { padding-left: 86px; }
+.machine-row .name { color: var(--navy); font-weight: 600; }
+.machine-row.inactive .name { color: var(--muted); }
+
+/* 新增連結、空的提示跟著它所在的那一層縮排 */
+.tree-note { margin: 0; padding: 10px 10px 10px 0; color: var(--muted); font-size: 13px; }
+.level-0 { margin-left: 16px; }
+.level-1 { margin-left: 40px; }
+.level-2 { margin-left: 96px; }
+
+/* 行內新增（宿舍／洗衣間）連結與表單 */
+/* 筆數左邊、「＋ 新增宿舍」右邊；按鈕跟帳號管理的「＋ 新增」同一種 */
+.tree-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.add-dorm-btn {
+  display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 40px;
-  padding: 0 16px;
-  border-radius: 10px;
+  padding: 0 16px 0 12px;
   border: 0;
+  border-radius: 10px;
   background: var(--navy);
   color: #fff;
-  cursor: pointer;
   font: inherit;
   font-weight: 600;
-  white-space: nowrap;
-}
-
-.search-box {
-  width: 200px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #fff;
-  padding: 0 12px;
-}
-
-.search-box .material-symbols-outlined {
-  color: var(--muted);
-  font-size: 19px;
-}
-
-.search-box input {
-  flex: 1;
-  width: 0;
-  border: 0;
-  padding: 9px 0;
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-  background: transparent;
-}
-
-.filter-select {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #fff;
-  color: var(--text);
-  padding: 9px 10px;
-  font: inherit;
-}
-
-/* 啟用狀態篩選 chip 跟 啟用／停用操作同一排，操作靠右 */
-.filters {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-}
-
-.status-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-left: auto;
-}
-
-.chip {
-  border: 1px solid var(--line);
-  background: #fff;
-  color: #466077;
-  border-radius: 999px;
-  padding: 7px 15px;
   cursor: pointer;
-  font: inherit;
 }
+.add-dorm-btn .material-symbols-outlined { font-size: 20px; }
 
-.chip.selected {
-  background: var(--navy);
-  color: #fff;
-  border-color: var(--navy);
-}
-
-.dorm-list {
-  display: grid;
-  gap: 28px;
-}
-
-.title-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.row-check {
-  width: 17px;
-  height: 17px;
-  cursor: pointer;
-  flex: none;
-}
-
-.row-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-
-/* 宿舍大標題 */
-.dorm-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: 10px;
-  border-bottom: 2px solid var(--line);
-  margin-bottom: 14px;
-}
-
-.dorm-name {
-  font-size: 21px;
-  font-weight: 700;
-  color: var(--navy);
-}
-
-/* 洗衣間副標題，往右縮排一點跟宿舍區分 */
-.room-block {
-  margin: 0 0 16px 10px;
-  padding-left: 14px;
-  border-left: 2px solid var(--line);
-}
-
-.room-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.room-name {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.empty-hint {
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.machine-list {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.machine-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  padding: 10px 14px;
-  box-shadow: var(--shadow);
-}
-
-.machine-row.inactive {
-  opacity: 0.55;
-}
-
-.machine-info {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.machine-code {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--navy);
-}
-
-/* 啟用/停用狀態標籤，共用在宿舍／洗衣間／機台上 */
-.status-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #fcebec;
-  color: var(--red);
-}
-
-.status-badge.active {
-  background: #e6f5ef;
-  color: var(--green);
-}
-
-.operation-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-.operation-badge.available { background: #e6f5ef; color: var(--green); }
-.operation-badge.running { background: #e7f1fb; color: #286da7; }
-.operation-badge.maintenance { background: #fcebec; color: var(--red); }
-.operation-badge.reported { background: #fff0e8; color: #ac4d22; }
-.status-badge.small {
-  padding: 1px 7px;
-}
-
-/* 行內新增（宿舍／洗衣間）連結與表單 */
+/* 新增按鈕：淡灰色文字列，放在那一組的最後一列，跟名稱對齊；滑鼠移上去變深藍 */
 .inline-add-link {
-  border: 1px dashed var(--line);
+  display: block;
+  border: 0;
   background: transparent;
-  color: var(--navy);
-  border-radius: 10px;
-  padding: 9px 14px;
+  color: var(--muted);
+  padding: 9px 0;
   cursor: pointer;
   font: inherit;
+  font-size: 14px;
   font-weight: 600;
   text-align: left;
 }
+.inline-add-link:hover, .inline-add-link:focus-visible { color: var(--navy); text-decoration: underline; }
 
 .inline-add-form {
   display: grid;
   gap: 8px;
+  margin-top: 8px;
+  margin-bottom: 8px;
+  max-width: 420px;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 12px 14px;
@@ -997,79 +801,15 @@ async function submitEdit() {
 }
 
 /* 圖示按鈕，拿掉外框底色，純圖示 */
-.icon-btn {
-  width: 36px;
-  height: 36px;
-  border: 0;
-  background: transparent;
-  color: #7e91a2;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-
 .icon-btn .material-symbols-outlined {
   font-size: 17px;
   font-variation-settings: 'FILL' 0, 'wght' 200, 'GRAD' 0, 'opsz' 20;
 }
 
-.empty {
-  text-align: center;
-  color: var(--muted);
-  padding: 30px;
-  background: #fff;
-  border: 1px dashed var(--line);
-  border-radius: 12px;
-}
-
 /* Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 30, 45, 0.45);
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  z-index: 50;
-}
-
-.modal-card {
-  background: #fff;
-  border-radius: 16px;
-  width: 100%;
-  max-width: 420px;
-  max-height: 90vh;
-  overflow-y: auto;
-  padding: 20px;
-}
-
-.modal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.modal-head h2 {
-  font-size: 19px;
-  color: var(--navy);
-  margin: 0;
-}
-
 .modal-form {
   display: grid;
   gap: 16px;
-}
-
-.field-group {
-  display: grid;
-  gap: 8px;
-}
-
-.field-group label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 .field-group input,
@@ -1093,37 +833,9 @@ async function submitEdit() {
 }
 
 .field-error {
-  font-size: 12px;
-  color: var(--red);
-}
-
-.batch-confirm-intro {
-  font-size: 14px;
-  color: var(--text);
-  margin: 0 0 10px;
-}
-
-.batch-confirm-list {
-  list-style: none;
-  margin: 0 0 16px;
-  padding: 0;
-  max-height: 220px;
-  overflow-y: auto;
-  display: grid;
-  gap: 4px;
   font-size: 13px;
-  color: var(--muted);
-}
-
-.batch-confirm-list li {
-  border-bottom: 1px solid var(--line);
-  padding: 4px 0;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  color: var(--red);
+  margin: 0;
 }
 
 .btn {
@@ -1142,34 +854,53 @@ async function submitEdit() {
   color: var(--navy);
 }
 
-/* 啟用＝白底藍字，停用＝藍底白字 */
-.btn.enable {
-  background: #fff;
-  color: var(--navy);
-  border: 1px solid var(--navy);
+/* 編輯對話框的「狀態：啟用中／已停用」 */
+.status-toggle { display: flex; gap: 8px; }
+.status-toggle .status-option {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
 }
-
-.btn.disable {
-  background: var(--navy);
-  color: #fff;
-}
-
-.btn.ghost {
-  background: transparent;
-  color: var(--muted);
-  box-shadow: none;
-}
+.status-toggle .status-option.checked { border-color: var(--navy); background: var(--sky); color: var(--navy); }
+/* 頁面裡的輸入框樣式會把單選鈕撐滿整格，這裡改回原本大小 */
+.status-toggle .status-option input { width: auto; height: auto; margin: 0; padding: 0; flex: none; accent-color: var(--navy); }
+.field-hint { margin: 0; font-size: 13px; color: #ac4d22; }
 
 .btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-/* 螢幕較窄時，搜尋框跟篩選改成滿寬 */
-@media (max-width: 640px) {
-  .search-box,
-  .filter-select {
-    flex: 1 1 100%;
+/* 手機：表頭藏起來；宿舍、洗衣間一行，機台兩行（編號、狀態、編輯／洗程），縮排變小 */
+@media (max-width: 700px) {
+  .tree-head { display: none; }
+  .tree-row { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name active edit"; column-gap: 8px; padding: 6px 4px; }
+  .tree-row .cell-name { grid-area: name; }
+  .tree-row .cell-active { grid-area: active; }
+  .tree-row .cell-edit { grid-area: edit; }
+  .dorm-row .cell-usage, .dorm-row .cell-cycle,
+  .room-row .cell-usage, .room-row .cell-cycle { display: none; }
+  .room-row .cell-name { padding-left: 14px; }
+  .machine-row {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "name active usage edit" "cycle cycle cycle cycle";
+    row-gap: 2px;
   }
+  .machine-row .cell-name { padding-left: 50px; }
+  .machine-row .cell-usage { grid-area: usage; }
+  .machine-row .cell-cycle { grid-area: cycle; padding-left: 50px; font-size: 13px; }
+  .machine-row .cell-cycle::before { content: '洗程 '; }
+  .level-0 { margin-left: 10px; }
+  .level-1 { margin-left: 24px; }
+  .level-2 { margin-left: 54px; }
 }
 </style>

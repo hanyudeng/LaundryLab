@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
+import PanelHead from '../../components/PanelHead.vue'
 import { signalTime } from '../../utils/signalTime'
 import http from '../../api/http'
 
@@ -24,11 +25,14 @@ function closeReasonModal() {
   reasonTarget.value = null
 }
 
+// 最後一次成功拿到資料的時間（每 5 秒自動更新也會跟著變）
+const updatedAt = ref(null)
 async function load(silent = false) {
   if (!silent) loading.value = true
   error.value = ''
   try {
     const { data } = await http.get('/api/admin/machines/signal-sources')
+    updatedAt.value = new Date()
     machines.value = data.map(machine => {
       const previous = machines.value.find(item => item.id === machine.id)
       return { ...machine, selectedSource: previous?.selectedSource ?? machine.source }
@@ -100,16 +104,12 @@ onUnmounted(() => window.clearInterval(refreshTimer))
 
 <template>
   <div class="signal-view">
-    <div class="page-head">
-      <div>
-        <h1>訊號來源設定</h1>
-        <p>設定每台機器接受的訊號來源；變更會留下操作原因與紀錄。</p>
-      </div>
-      <button type="button" class="refresh" @click="load">重新整理</button>
-    </div>
+    <!-- 跟其他管理頁一樣：左邊說明，右邊「最後更新」和重新整理圖示 -->
+    <PanelHead class="signal-head" :loading="loading" :error="error" :updated-at="updatedAt" @refresh="load()">
+      設定每台機器接受的訊號來源；變更會留下操作原因與紀錄。
+    </PanelHead>
     <p class="info">測試頁面產生模擬事件；IoT 開關代表現場設備訊號。來源不符的事件會被記錄並拒絕。</p>
     <p v-if="loading" role="status">載入中…</p>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <div v-if="!loading" class="machine-list">
       <article v-for="machine in machines" :key="machine.id" class="machine-card">
@@ -176,7 +176,6 @@ label { font-size: 13px; font-weight: 600; color: var(--text); }
 select, input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; font: inherit; color: var(--text); }
 button { padding: 10px 14px; border: 0; border-radius: 9px; background: var(--navy); color: #fff; font: inherit; cursor: pointer; }
 button:disabled { opacity: .6; cursor: wait; }
-.refresh { background: #fff; color: var(--navy); border: 1px solid var(--line); }
 .error { color: var(--red); }
 .notice { color: #166534; }
 .empty { color: var(--muted); }
@@ -185,66 +184,11 @@ button:disabled { opacity: .6; cursor: wait; }
 .test-actions button { width: 100%; }
 .test-actions .finish { background: #466077; }
 /* 維修原因 Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 30, 45, 0.45);
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  z-index: 50;
-}
-
-.modal-card {
-  background: #fff;
-  border-radius: 16px;
-  width: 100%;
-  max-width: 420px;
-  max-height: 90vh;
-  overflow-y: auto;
-  padding: 20px;
-}
-
-.modal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.modal-head h2 {
-  font-size: 19px;
-  color: var(--navy);
-  margin: 0;
-}
-
 .modal-machine {
   font-size: 14px;
   font-weight: 700;
   color: var(--navy);
   margin: 0 0 16px;
-}
-
-.icon-btn {
-  width: 36px;
-  height: 36px;
-  border: 0;
-  background: transparent;
-  color: #7e91a2;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-
-.field-group {
-  display: grid;
-  gap: 8px;
-}
-
-.field-group label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 .field-group textarea {
@@ -263,13 +207,6 @@ button:disabled { opacity: .6; cursor: wait; }
   font-size: 12px;
   color: var(--red);
   margin: 0;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
 }
 
 .btn {

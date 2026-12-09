@@ -6,7 +6,6 @@ import http from '../api/http'
 const statusMap = {
   AVAILABLE: '可用',
   RUNNING: '使用中',
-  PENDING_CONFIRMATION: '待確認',
   MAINTENANCE: '維修中',
   REPORTED: '待檢查',
 }

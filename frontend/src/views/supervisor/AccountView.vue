@@ -27,12 +27,12 @@ async function handleLogout() {
   <div class="account-view">
     <div class="page-head">
       <h1>個人設定</h1>
-      <p>管理員個人資料</p>
+      <p>舍監個人資料</p>
     </div>
 
     <div class="account-card">
       <div class="profile">
-        <div class="avatar">陳</div>
+        <div class="avatar"><span class="material-symbols-outlined" aria-hidden="true">person</span></div>
         <div>
           <strong>{{ authStore.email }}</strong>
           <div class="sub">舍監帳號</div>
@@ -42,10 +42,10 @@ async function handleLogout() {
 
       <button type="button" class="account-row logout" @click="handleLogout">
         <span class="row-label">
-          <span class="material-symbols-outlined row-icon">logout</span>
+          <span class="material-symbols-outlined row-icon" aria-hidden="true">logout</span>
           登出
         </span>
-        <span>›</span>
+        <span class="material-symbols-outlined row-chevron" aria-hidden="true">chevron_right</span>
       </button>
     </div>
   </div>
@@ -68,8 +68,9 @@ async function handleLogout() {
   font-size: 13px;
 }
 
+/* 設定頁內容少，卡片窄一點靠左，看起來是刻意留白，不會像沒對齊 */
 .account-card {
-  max-width: 900px;
+  max-width: 600px;
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -86,6 +87,7 @@ async function handleLogout() {
   background: var(--sky);
 }
 
+/* 頭像：用人像圖示，不放假的姓氏 */
 .avatar {
   width: 55px;
   height: 55px;
@@ -94,9 +96,9 @@ async function handleLogout() {
   color: var(--navy);
   display: grid;
   place-items: center;
-  font-size: 23px;
-  font-weight: 700;
 }
+
+.avatar .material-symbols-outlined { font-size: 30px; }
 
 .profile .sub {
   font-size: 13px;
@@ -129,6 +131,8 @@ async function handleLogout() {
   align-items: center;
   gap: 12px;
 }
+
+.row-chevron { color: #6d8498; font-size: 22px; }
 
 /* 登出文字跟圖示用紅色，跟其他列區分 */
 .account-row.logout {

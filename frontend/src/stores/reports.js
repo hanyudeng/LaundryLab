@@ -6,7 +6,7 @@ const statuses = { OPEN: '未處理', IN_PROGRESS: '處理中', RESOLVED: '已�
 const statusCodes = Object.fromEntries(Object.entries(statuses).map(([key, value]) => [value, key]))
 
 export const useReportsStore = defineStore('reports', {
-  state: () => ({ reports: [], loading: false, error: '' }),
+  state: () => ({ reports: [], loading: false, error: '', notice: '' }),
   actions: {
     async loadReports() {
       this.loading = true
@@ -29,10 +29,16 @@ export const useReportsStore = defineStore('reports', {
     },
     async addReport(report, photo) {
       const { data } = await http.post('/api/reports', report)
+      this.notice = ''
       if (photo) {
-        const form = new FormData()
-        form.append('photo', photo)
-        await http.post(`/api/reports/${data.id}/photo`, form)
+        try {
+          const form = new FormData()
+          form.append('photo', photo)
+          await http.post(`/api/reports/${data.id}/photo`, form)
+        } catch {
+          // 回報已經建立了，照片失敗不能當成整筆失敗，不然學生重送會變成重複回報
+          this.notice = '回報已送出，但照片沒有上傳成功'
+        }
       }
       await this.loadReports()
     },

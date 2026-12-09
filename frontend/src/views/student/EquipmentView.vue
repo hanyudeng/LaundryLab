@@ -34,7 +34,7 @@ function detailText(m) {
   const remain = Math.max(0, m.end - now.value)
   const mm = Math.floor(remain / 60000)
   const ss = Math.floor((remain % 60000) / 1000)
-  return `剩餘時間：約 ${mm}:${String(ss).padStart(2, '0')}`
+  return `剩餘約 ${mm}:${String(ss).padStart(2, '0')}`
 }
 
 // 套用篩選條件、加上顯示用的欄位、排序後的機台清單
@@ -43,7 +43,7 @@ const floorPlans = computed(() => machinesStore.rooms
   .filter((room) => selectedRoom.value === '全部洗衣間' || room.name === selectedRoom.value)
   .map((room) => ({ ...room, dorm: machinesStore.dormitories.find((d) => d.id === room.dormitoryId)?.name,
     machines: machinesStore.machines.filter((m) => m.roomId === room.id).map((m) => ({
-      ...m, detail: detailText(m), bell: ['使用中', '待確認'].includes(m.status) ? machinesStore.subscribed.has(m.cycleId) : null,
+      ...m, detail: detailText(m), bell: m.status === '使用中' ? machinesStore.subscribed.has(m.cycleId) : null,
     })) })))
 
 </script>
@@ -91,7 +91,7 @@ const floorPlans = computed(() => machinesStore.rooms
       <section v-for="room in floorPlans" :key="room.id" class="floor-section">
         <h2>{{ room.dorm }} · {{ room.name }}</h2>
         <p class="map-hint">↔ 左右滑動平面圖，查看所有機台位置</p>
-        <FloorPlan :show-signal="false" :machines="room.machines" :entrance-side="room.entranceSide" :active-status="activeStatus">
+        <FloorPlan :show-signal="false" :machines="room.machines" :entrance-side="room.entranceSide" :active-status="activeStatus" compact>
           <template #action="{ machine }">
             <button v-if="machine.bell !== null" type="button" class="bell" :class="{ on: machine.bell }"
               :aria-label="machine.bell ? '取消訂閱提醒' : '訂閱提醒'" @click="machinesStore.toggleBell(machine.cycleId)">
@@ -149,21 +149,6 @@ const floorPlans = computed(() => machinesStore.rooms
   margin-bottom: 16px;
 }
 
-.chip {
-  border: 1px solid var(--line);
-  background: #fff;
-  color: #466077;
-  border-radius: 999px;
-  padding: 7px 15px;
-  cursor: pointer;
-  font: inherit;
-}
-
-.chip.selected {
-  background: var(--navy);
-  color: #fff;
-  border-color: var(--navy);
-}
 
 
 

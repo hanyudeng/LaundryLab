@@ -19,19 +19,19 @@ export const useAccountsStore = defineStore('accounts', {
         this.error = '無法取得帳號資料'
       }
     },
-    async addSupervisor(email, dormitoryIds) {
+    async addSupervisor(email, dormitoryIds, reason) {
       const user = this.users.find((u) => u.email.toLowerCase() === email.toLowerCase())
       if (!user) throw new Error('請先讓該使用者註冊並驗證信箱')
       if (user.role !== 'STUDENT') throw new Error('該使用者不是學生帳號')
-      const reason = window.prompt('請填寫升任與指派原因')?.trim()
+      reason = reason?.trim()
       if (!reason) throw new Error('需要填寫原因')
       await http.put(`/api/admin/users/${user.id}/role`, { role: 'SUPERVISOR', reason })
       for (const id of dormitoryIds) await http.put(`/api/admin/supervisors/${user.id}/dormitories/${id}`, { reason })
       await this.load()
     },
-    async updateSupervisorDormitories(id, dormitoryIds) {
+    async updateSupervisorDormitories(id, dormitoryIds, reason) {
       const current = this.supervisors.find((u) => u.id === id)?.dormitoryIds || []
-      const reason = window.prompt('請填寫宿舍指派變更原因')?.trim()
+      reason = reason?.trim()
       if (!reason) throw new Error('需要填寫原因')
       for (const dormitoryId of current.filter((n) => !dormitoryIds.includes(n)))
         await http.delete(`/api/admin/supervisors/${id}/dormitories/${dormitoryId}`, { data: { reason } })
@@ -39,8 +39,8 @@ export const useAccountsStore = defineStore('accounts', {
         await http.put(`/api/admin/supervisors/${id}/dormitories/${dormitoryId}`, { reason })
       await this.load()
     },
-    async removeSupervisor(id) {
-      const reason = window.prompt('請填寫移除舍監原因')?.trim()
+    async removeSupervisor(id, reason) {
+      reason = reason?.trim()
       if (!reason) throw new Error('需要填寫原因')
       await http.put(`/api/admin/users/${id}/role`, { role: 'STUDENT', reason })
       await this.load()
