@@ -4,3 +4,6 @@ backend/target/
 *.log
 .local-run/
 __pycache__/
+
+# 學生上傳的回報照片（個資，不進版控）
+backend/report-photos/

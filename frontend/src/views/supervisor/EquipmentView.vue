@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import FloorPlan from '../../components/FloorPlan.vue'
 import MobileFloorOverview from '../../components/MobileFloorOverview.vue'
 import { useMachinesStore } from '../../stores/machines'
@@ -25,6 +26,15 @@ const selectedRoom = ref('全部洗衣間')
 const activeStatus = ref('全部')
 const searchText = ref('')
 const actionError = ref('')
+
+// 從宿舍統計點狀態卡片過來時，網址會帶 ?status=維修中：直接選好那個狀態
+const route = useRoute()
+function applyStatusFromLink() {
+  const status = route.query.status
+  if (typeof status === 'string' && statusList.includes(status)) activeStatus.value = status
+}
+applyStatusFromLink()
+watch(() => route.query.status, applyStatusFromLink)
 
 // 維修原因 Modal 狀態
 const maintenanceTarget = ref(null)
@@ -62,7 +72,7 @@ function detailText(m) {
   const remain = Math.max(0, m.end - now.value)
   const mm = Math.floor(remain / 60000)
   const ss = Math.floor((remain % 60000) / 1000)
-  return `剩餘時間：約 ${mm}:${String(ss).padStart(2, '0')}`
+  return `剩餘約 ${mm}:${String(ss).padStart(2, '0')}`
 }
 
 // 套用篩選條件（含搜尋機台編號）、排序後的機台清單
@@ -111,7 +121,8 @@ const floorPlans = computed(() => machinesStore.rooms
     <p v-if="machinesStore.error || actionError" role="alert">{{ machinesStore.error || actionError }} <button type="button" @click="machinesStore.loadMachines()">重試</button></p>
     <p v-else-if="machinesStore.loading" role="status">載入設備中…</p>
     <template v-else>
-      <MobileFloorOverview :rooms="floorPlans" :active-status="activeStatus" :search-text="searchText">
+      <!-- link-reports：卡片上的「待檢查」「待結案」可以點過去回報處理 -->
+      <MobileFloorOverview :rooms="floorPlans" :active-status="activeStatus" :search-text="searchText" link-reports>
         <template #action="{ machine }">
             <button type="button" class="icon-action" :class="{ release: machine.status === '維修中' }"
               :aria-label="machine.status === '維修中' ? '解除維修' : '設為維修中'" @click="openMaintenanceModal(machine)">
@@ -123,7 +134,7 @@ const floorPlans = computed(() => machinesStore.rooms
       <section v-for="room in floorPlans" :key="room.id" class="floor-section">
         <h2>{{ room.dorm }} · {{ room.name }}</h2>
         <p class="map-hint">↔ 左右滑動平面圖，查看所有機台位置</p>
-        <FloorPlan :machines="room.machines" :entrance-side="room.entranceSide" :active-status="activeStatus" :search-text="searchText">
+        <FloorPlan :machines="room.machines" :entrance-side="room.entranceSide" :active-status="activeStatus" :search-text="searchText" link-reports>
           <template #action="{ machine }">
             <button type="button" class="icon-action" :class="{ release: machine.status === '維修中' }"
               :aria-label="machine.status === '維修中' ? '解除維修' : '設為維修中'" @click="openMaintenanceModal(machine)">
@@ -152,8 +163,8 @@ const floorPlans = computed(() => machinesStore.rooms
 
           <div class="field-group">
             <label for="maintenance-reason">{{ maintenanceTarget.status === '維修中' ? '請填寫解除維修原因' : '請填寫設為維修中的原因' }}</label>
-            <textarea id="maintenance-reason" v-model="maintenanceReason" rows="3" placeholder="請輸入原因"></textarea>
-            <p v-if="maintenanceFormError" class="field-error">{{ maintenanceFormError }}</p>
+            <textarea id="maintenance-reason" v-model="maintenanceReason" rows="3" placeholder="請輸入原因" @input="maintenanceFormError = ''"></textarea>
+            <p v-if="maintenanceFormError" class="field-error">⚠ {{ maintenanceFormError }}</p>
           </div>
 
           <div class="modal-actions">
@@ -236,22 +247,6 @@ const floorPlans = computed(() => machinesStore.rooms
   margin-bottom: 16px;
 }
 
-.chip {
-  border: 1px solid var(--line);
-  background: #fff;
-  color: #466077;
-  border-radius: 999px;
-  padding: 7px 15px;
-  cursor: pointer;
-  font: inherit;
-}
-
-.chip.selected {
-  background: var(--navy);
-  color: #fff;
-  border-color: var(--navy);
-}
-
 .floor-plans { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
 .equipment-view, .floor-section { min-width: 0; max-width: 100%; }
 .map-hint { display: none; color: var(--muted); font-size: 13px; margin: 0 0 8px; }
@@ -302,66 +297,11 @@ const floorPlans = computed(() => machinesStore.rooms
 }
 
 /* 維修原因 Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 30, 45, 0.45);
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  z-index: 50;
-}
-
-.modal-card {
-  background: #fff;
-  border-radius: 16px;
-  width: 100%;
-  max-width: 420px;
-  max-height: 90vh;
-  overflow-y: auto;
-  padding: 20px;
-}
-
-.modal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.modal-head h2 {
-  font-size: 19px;
-  color: var(--navy);
-  margin: 0;
-}
-
 .modal-machine {
   font-size: 14px;
   font-weight: 700;
   color: var(--navy);
   margin: 0 0 16px;
-}
-
-.icon-btn {
-  width: 36px;
-  height: 36px;
-  border: 0;
-  background: transparent;
-  color: #7e91a2;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-
-.field-group {
-  display: grid;
-  gap: 8px;
-}
-
-.field-group label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 .field-group textarea {
@@ -377,16 +317,9 @@ const floorPlans = computed(() => machinesStore.rooms
 }
 
 .field-error {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--red);
   margin: 0;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
 }
 
 .btn {

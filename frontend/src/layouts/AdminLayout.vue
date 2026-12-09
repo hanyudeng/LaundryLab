@@ -1,11 +1,12 @@
 <script setup>
 import AppHeader from '../components/AppHeader.vue'
 
-// 底部導覽列的 4 個入口
+// 底部導覽列的 5 個入口；前三個是分組，點進去上方還有分頁標籤
+// 手機上一格只放得下 4 個字，所以分組名稱在這裡用簡稱，頁面標題才寫全名
 const navItems = [
-  { to: '/admin/equipment', icon: 'settings', label: '設備總覽' },
-  { to: '/admin/signal-sources', icon: 'sensors', label: '訊號來源' },
-  { to: '/admin/monitor', icon: 'monitoring', label: '運作監看' },
+  { to: '/admin/facilities', icon: 'domain', label: '場域設備' },
+  { to: '/admin/overview', icon: 'monitoring', label: '狀態總覽' },
+  { to: '/admin/records', icon: 'assignment', label: '通報紀錄' },
   { to: '/admin/accounts', icon: 'manage_accounts', label: '帳號管理' },
   { to: '/admin/account', icon: 'person', label: '個人設定' },
 ]

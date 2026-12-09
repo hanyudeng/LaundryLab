@@ -14,7 +14,7 @@ function detailText(m) {
   const remain = Math.max(0, m.end - now.value)
   const mm = Math.floor(remain / 60000)
   const ss = Math.floor((remain % 60000) / 1000)
-  return `剩餘時間：約 ${mm}:${String(ss).padStart(2, '0')}`
+  return `剩餘約 ${mm}:${String(ss).padStart(2, '0')}`
 }
 
 // 只留下「已訂閱」的機台

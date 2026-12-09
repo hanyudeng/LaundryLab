@@ -1,10 +1,13 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useReportsStore } from '../../stores/reports'
+import { dateTime } from '../../utils/time'
 
 const reportsStore = useReportsStore()
 onMounted(() => reportsStore.loadReports())
+// 照片沒上傳成功的提示只在送出後第一次看到列表時顯示
+onUnmounted(() => { reportsStore.notice = '' })
 const router = useRouter()
 
 // 目前展開看時間軸的回報 id，null 代表都沒展開
@@ -16,22 +19,10 @@ function toggleExpand(id) {
 
 const steps = ['未處理', '處理中', '已完成']
 
-// 算出這筆回報目前走到時間軸的第幾步
-function currentStep(status) {
-  return steps.indexOf(status)
-}
-
-// 每個步驟底下要顯示的說明文字
-function stepNotes(report) {
-  return [
-    `回報時間：${report.time}`,
-    report.status === '未處理'
-      ? '等待處理'
-      : report.status === '處理中'
-        ? '案件正在處理中'
-        : '已完成處理',
-    report.status === '已完成' ? '案件已完成' : '等待處理完成',
-  ]
+// 時間軸每一步的樣子：走過的打勾；目前這一步亮起來；已完成的案件三步全部打勾
+function stepClass(status, i) {
+  const at = steps.indexOf(status)
+  return { done: i < at || status === '已完成', current: i === at && status !== '已完成' }
 }
 </script>
 
@@ -44,6 +35,7 @@ function stepNotes(report) {
       </button>
     </div>
 
+    <p v-if="reportsStore.notice" class="notice" role="status">{{ reportsStore.notice }}</p>
     <p v-if="reportsStore.error" role="alert">{{ reportsStore.error }} <button type="button" @click="reportsStore.loadReports()">重試</button></p>
     <p v-else-if="reportsStore.loading" role="status">載入回報中…</p>
     <div v-else class="report-list">
@@ -68,7 +60,8 @@ function stepNotes(report) {
           </div>
           <div class="report-main">
             <div class="report-title">{{ r.machine }}｜{{ r.kind }}</div>
-            <div class="report-meta">{{ r.dorm }} {{ r.room }} · {{ r.time }}</div>
+            <!-- 地點和時間分開，手機太窄時整段換到下一行，不會從中間斷開 -->
+            <div class="report-meta"><span>{{ r.dorm }} {{ r.room }}</span><time>{{ dateTime(r.createdAt) }}</time></div>
           </div>
           <span
             class="badge"
@@ -89,14 +82,20 @@ function stepNotes(report) {
               v-for="(step, i) in steps"
               :key="step"
               class="timeline-step"
-              :class="{ done: i < currentStep(r.status), current: i === currentStep(r.status) }"
+              :class="stepClass(r.status, i)"
             >
               <span class="timeline-mark"></span>
               <div>
                 <div class="timeline-title">{{ step }}</div>
-                <div class="timeline-note">{{ stepNotes(r)[i] }}</div>
+                <!-- 後端只記回報時間，其他步驟什麼時候發生沒有紀錄，所以只有第一步寫時間 -->
+                <div v-if="i === 0" class="timeline-note">回報時間：{{ dateTime(r.createdAt) }}</div>
               </div>
             </div>
+          </div>
+          <!-- 舍監寫的處理說明：學生最想知道怎麼處理了，有寫才顯示 -->
+          <div v-if="r.note" class="reply">
+            <div class="reply-title">舍監處理說明</div>
+            <p>{{ r.note }}</p>
           </div>
           <div class="report-meta">問題說明：{{ r.desc }}</div>
           <img v-if="r.hasPhoto" class="report-photo" :src="`/api/reports/${r.id}/photo`" alt="問題回報照片" loading="lazy" />
@@ -109,6 +108,15 @@ function stepNotes(report) {
 </template>
 
 <style scoped>
+.notice {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fff0e8;
+  color: #ac4d22;
+  font-size: 14px;
+  font-weight: 600;
+}
 .report-photo { display: block; max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 10px; margin-top: 10px; }
 /* 標題跟新增按鈕的排版 */
 .page-head {
@@ -240,6 +248,15 @@ function stepNotes(report) {
 .report.expanded .chevron {
   transform: rotate(90deg);
 }
+
+/* 卡片頭的地點、時間：放得下就同一行，放不下時間整段換行 */
+.report-main .report-meta { display: flex; flex-wrap: wrap; column-gap: 10px; }
+.report-main .report-meta time { font-variant-numeric: tabular-nums; }
+
+/* 舍監處理說明：淺藍底，跟學生自己寫的問題說明分開 */
+.reply { margin: 4px 0 12px; padding: 10px 12px; border-radius: 10px; background: #eef5fb; color: var(--navy); }
+.reply-title { font-size: 13px; font-weight: 600; }
+.reply p { margin: 4px 0 0; font-size: 14px; white-space: pre-wrap; }
 
 /* 展開後的時間軸區塊 */
 .report-detail {

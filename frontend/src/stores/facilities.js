@@ -20,21 +20,19 @@ export const useFacilitiesStore = defineStore('facilities', {
       await this.load()
     },
     async update(type, id, payload) {
-      const reason = typeof payload.reason === 'string'
-        ? payload.reason.trim()
-        : window.prompt('請填寫變更原因')?.trim()
+      const reason = typeof payload.reason === 'string' ? payload.reason.trim() : ''
       if (!reason) throw new Error('需要填寫原因')
       await http.put(`/api/admin/facilities/${type}/${id}`, { ...payload, reason })
       await this.load()
     },
     addDormitory(name) { return this.create('dormitories', { name }) },
     updateDormitory(id, payload) { return this.update('dormitories', id, payload) },
-    setDormitoryActive(id, isActive) { return this.update('dormitories', id, { isActive }) },
+    setDormitoryActive(id, isActive, reason) { return this.update('dormitories', id, { isActive, reason }) },
     addRoom(dormitoryId, name, location) { return this.create('rooms', { dormitoryId, name, location }) },
     updateRoom(id, payload) { return this.update('rooms', id, payload) },
-    setRoomActive(id, isActive) { return this.update('rooms', id, { isActive }) },
-    addMachine(roomId, code, defaultCycleSeconds) { return this.create('machines', { roomId, code, defaultCycleSeconds }) },
+    setRoomActive(id, isActive, reason) { return this.update('rooms', id, { isActive, reason }) },
+    addMachine(roomId, code, defaultCycleSeconds, layoutX, layoutY) { return this.create('machines', { roomId, code, defaultCycleSeconds, layoutX, layoutY }) },
     updateMachine(id, payload) { return this.update('machines', id, payload) },
-    setMachineActive(id, isActive) { return this.update('machines', id, { isActive }) },
+    setMachineActive(id, isActive, reason) { return this.update('machines', id, { isActive, reason }) },
   },
 })
