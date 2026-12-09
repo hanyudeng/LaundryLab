@@ -1,29 +1,29 @@
 # LaundryLab implementation against the 2026-10-28 project plan
 
-Source: `洗衣管理系統_最新計劃書.pdf` (42 pages). This file records the implementation target; it does not replace the plan.
+Source: `洗衣管理系統_最新計劃書_修訂版.pdf` (43 pages, including the revision page, maintained outside this source repository). The first page supersedes conflicting rules in the original plan.
 
 ## Product rules
 
 - Roles: student, dorm supervisor, and system administrator. The backend must enforce role and assigned-dormitory access.
 - Students verify ownership of a school email address once. A revocable, expiring session persists across browser restarts.
-- Machine status comes from validated START, COMPLETE, and FAULT signals. An elapsed estimate without COMPLETE is pending confirmation, not available.
+- Machine status comes from validated START, COMPLETE, and FAULT signals. An elapsed estimate ends the cycle and marks the machine available, as specified by the revision page.
 - A student may subscribe to several active cycles; several students may subscribe to the same cycle. A subscription grants no reservation or queue position.
-- A linked and following LINE account is required for reminders. Send one five-minute warning and one estimated-completion notice per subscription and cycle. Late subscriptions with under five minutes remaining receive the warning immediately. Cancellation or unlinking stops pending sends.
+- A linked and following LINE account is required for reminders. Send one five-minute warning per subscription and cycle. Late subscriptions with under five minutes remaining receive the warning immediately. Cancellation or unlinking stops pending sends.
 - Reminders indicate estimates. LINE API acceptance does not prove delivery or reading.
 - Supervisors handle only assigned dormitories. Manual changes require an audit record and a reason.
-- Demo signals and demo data must be visibly identified in the UI.
+- Demo signals and demo data must be visibly identified in the UI. Student equipment cards omit last signal time; supervisor and administrator views retain it.
 
 ## Current implementation gap
 
 | Area | Current code | Plan target |
 | --- | --- | --- |
-| Machine reads | Four read endpoints and a START/COMPLETE/FAULT signal endpoint exist | Add explicit UTC timestamps and server time; expose signal and stale-status detail |
+| Machine reads | Four read endpoints and a START/COMPLETE/FAULT signal endpoint exist; frontend filters use API data | Add server time; expose signal and stale-status detail |
 | Registration and login | Student registration, school-email verification, bcrypt passwords, expiring cookie sessions, and role-based routing implemented locally | Configure SMTP, add login abuse controls and deployment checks |
-| Reminder subscription | Schema only; Vue bell is local state | Authenticated create/list/cancel API tied to active cycle |
-| Notifications | Email-oriented `notification_log`; no sender | LINE Messaging API sender, scheduled checks, retry key and deduplication |
-| LINE linking | No tables or API | One-time nonce flow, signed webhook, follow/unfollow state, unlink |
-| Reports and management | Schema and mock frontend state | Scoped report, maintenance, assignment, statistics, and audit APIs |
-| Frontend | Role pages and API-backed login, registration, verification, and role routing exist locally | Replace remaining mock state, add LINE linking and delivery status |
+| Reminder subscription | Authenticated list/create/cancel API and frontend bell persist subscriptions | Verify against MySQL and LINE test account |
+| Notifications | Scheduled LINE push uses retry keys and deduplication | Test delivery, cancellation races, and deployment monitoring |
+| LINE linking | Ten-minute code, signed webhook, follow/unfollow, unlink | Test with a configured LINE channel and public HTTPS webhook |
+| Reports and management | Scoped text reports, maintenance, assignments, facilities, and seven-day cycle counts have APIs | Add photo upload, full audit reasons for administrator facility changes, and MySQL integration checks |
+| Frontend | Account, report, equipment, reminder, management, and statistics views call APIs | Add delivery status and end-to-end browser checks |
 
 ## Suggested delivery order
 

@@ -38,9 +38,18 @@ async function handleSubmit() {
     const user = await authStore.login(email.value, password.value)
     await router.push(roleHome[user.role] || '/login')
   } catch (error) {
-    submitError.value = error.response?.status === 403
-      ? '帳號尚未驗證或已停用'
-      : '帳號或密碼不正確'
+    const status = error.response?.status
+    const data = error.response?.data
+    if (status === 429 && data?.code === 'LOGIN_LOCKED') {
+      const until = data.lockedUntil ? new Date(data.lockedUntil).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : ''
+      submitError.value = `登入已暫時鎖定，請於 ${until || '15 分鐘後'}再試。到時會自動解除，無須申請。`
+    } else if (status === 401 && data?.code === 'INVALID_CREDENTIALS') {
+      submitError.value = `帳號或密碼不正確。再輸錯 ${data.remainingAttempts} 次將鎖定 15 分鐘。`
+    } else if (status === 403) {
+      submitError.value = '帳號尚未驗證或已停用'
+    } else {
+      submitError.value = '登入暫時失敗，請稍後再試'
+    }
   } finally {
     submitting.value = false
   }
@@ -86,6 +95,7 @@ async function handleSubmit() {
             </button>
           </div>
           <p v-if="passwordError" class="field-error">⚠ {{ passwordError }}</p>
+          <p class="login-hint">15 分鐘內連續輸錯 5 次，登入會暫時鎖定 15 分鐘，之後自動解除。</p>
 
           <div class="login-actions">
             <p v-if="submitError" class="field-error">{{ submitError }}</p>
@@ -181,6 +191,13 @@ async function handleSubmit() {
   color: var(--red);
   font-size: 13px;
   margin: 5px 0 0;
+}
+
+.login-hint {
+  color: #52697d;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 8px 0 0;
 }
 
 /* 最下面的登入按鈕 */

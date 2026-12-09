@@ -1,9 +1,12 @@
 <script setup>
 import AppHeader from '../components/AppHeader.vue'
 
-// 底部導覽列的 3 個入口
+// 底部導覽列的 5 個入口；前三個是分組，點進去上方還有分頁標籤
+// 手機上一格只放得下 4 個字，所以分組名稱在這裡用簡稱，頁面標題才寫全名
 const navItems = [
-  { to: '/admin/equipment', icon: 'settings', label: '設備總覽' },
+  { to: '/admin/facilities', icon: 'domain', label: '場域設備' },
+  { to: '/admin/overview', icon: 'monitoring', label: '狀態總覽' },
+  { to: '/admin/records', icon: 'assignment', label: '通報紀錄' },
   { to: '/admin/accounts', icon: 'manage_accounts', label: '帳號管理' },
   { to: '/admin/account', icon: 'person', label: '個人設定' },
 ]
@@ -38,7 +41,7 @@ const navItems = [
 .admin-layout {
   min-height: 100vh;
   background: var(--pale);
-  padding-bottom: 76px;
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
 }
 
 /* 中間內容區域，寬度比底部導覽列寬 */
@@ -56,7 +59,8 @@ const navItems = [
   right: 0;
   background: #fff;
   border-top: 1px solid var(--line);
-  padding: 8px 24px;
+  z-index: 100;
+  padding: 8px 24px calc(8px + env(safe-area-inset-bottom));
 }
 
 /* 導覽列裡面實際放 4 個按鈕的區域，寬度跟上面內容對齊、置中 */
@@ -64,7 +68,7 @@ const navItems = [
   max-width: 760px;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 4px;
 }
 

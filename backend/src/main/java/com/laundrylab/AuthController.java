@@ -38,18 +38,21 @@ public class AuthController {
     private final String publicBaseUrl;
     private final String mailFrom;
     private final boolean secureCookie;
+    private final LoginAttemptLimiter loginAttempts;
 
     public AuthController(JdbcTemplate db, JavaMailSender mail,
             @Value("${app.auth.allowed-email-domain}") String domain,
             @Value("${app.auth.public-base-url}") String publicBaseUrl,
             @Value("${app.auth.mail-from}") String mailFrom,
-            @Value("${app.auth.secure-cookie}") boolean secureCookie) {
+            @Value("${app.auth.secure-cookie}") boolean secureCookie,
+            LoginAttemptLimiter loginAttempts) {
         this.db = db;
         this.mail = mail;
         this.domain = domain.toLowerCase();
         this.publicBaseUrl = publicBaseUrl.replaceAll("/$", "");
         this.mailFrom = mailFrom;
         this.secureCookie = secureCookie;
+        this.loginAttempts = loginAttempts;
     }
 
     public record Credentials(String email, String password) {}
@@ -98,14 +101,24 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<User> login(@RequestBody Credentials input) {
+    public ResponseEntity<?> login(@RequestBody Credentials input) {
         String email = input.email() == null ? "" : input.email().trim().toLowerCase();
+        String source = LoginAttemptLimiter.sourceKey(email);
+        var attempt = loginAttempts.state(source);
+        if (attempt.locked()) return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .body(Map.of("code", "LOGIN_LOCKED", "lockedUntil", attempt.lockedUntil()));
         var rows = db.queryForList("SELECT user_id, email, role, password_hash, email_verified_at, account_status FROM user_account WHERE email = ?", email);
-        if (rows.isEmpty() || input.password() == null || !PASSWORDS.matches(input.password(), (String) rows.get(0).get("password_hash")))
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+        if (rows.isEmpty() || input.password() == null || !PASSWORDS.matches(input.password(), (String) rows.get(0).get("password_hash"))) {
+            attempt = loginAttempts.fail(source);
+            if (attempt.locked()) return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(Map.of("code", "LOGIN_LOCKED", "lockedUntil", attempt.lockedUntil()));
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(Map.of("code", "INVALID_CREDENTIALS", "remainingAttempts", attempt.remainingAttempts()));
+        }
         var row = rows.get(0);
         if (!"ACTIVE".equals(row.get("account_status"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account disabled");
         if (row.get("email_verified_at") == null) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Verify your email first");
+        loginAttempts.clear(source);
         long id = ((Number) row.get("user_id")).longValue();
         String token = randomToken();
         db.update("INSERT INTO login_session (user_id, token_hash, expires_at) VALUES (?, ?, ?)",

@@ -1,20 +1,86 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import ListEmpty from '../../components/ListEmpty.vue'
+import ListPager from '../../components/ListPager.vue'
+import { useListFilter } from '../../composables/useListFilter'
 import { useReportsStore } from '../../stores/reports'
+import { useAuthStore } from '../../stores/auth'
+import { shortTime, toDate } from '../../utils/time'
 
 const reportsStore = useReportsStore()
+const authStore = useAuthStore()
+onMounted(() => reportsStore.loadReports())
+const updateError = ref('')
 
 // 目前選的案件 id，null 代表顯示列表、有值就顯示詳情
 const activeId = ref(null)
 
 const statusList = ['全部', '未處理', '處理中', '已完成']
-const activeStatus = ref('全部')
+const kindList = ['設備故障', '狀態顯示錯誤', '其他']
+const sortOptions = [
+  { value: 'newest', label: '回報時間（新到舊）' },
+  { value: 'oldest', label: '回報時間（舊到新）' },
+  { value: 'open-first', label: '處理狀態（未處理優先）' },
+  { value: 'machine', label: '機台（宿舍 → 洗衣間 → 編號）' },
+]
+const newestFirst = (a, b) => toDate(b.createdAt) - toDate(a.createdAt)
+const statusRank = { 未處理: 0, 處理中: 1, 已完成: 2 }
 
-// 套用狀態篩選後的列表
-const filteredReports = computed(() => {
-  return reportsStore.reports.filter(
-    (r) => activeStatus.value === '全部' || r.status === activeStatus.value,
-  )
+// 同一台機台的辨識方式：不同宿舍可能有一樣的編號，所以連宿舍、洗衣間一起看
+const machineKey = (r) => `${r.dorm}・${r.room}・${r.machine}`
+const byText = (a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true })
+const byMachine = (a, b) => byText(a.dorm, b.dorm) || byText(a.room, b.room) || byText(a.machine, b.machine)
+
+// 依狀態、機台、問題類型篩選，再排序、分頁（一頁 10 筆）
+const reportList = useListFilter(() => reportsStore.reports, { status: '全部', machine: '', kind: '', sort: 'newest' },
+  (r, list) => (list.status === '全部' || r.status === list.status)
+    && (!list.machine || machineKey(r) === list.machine)
+    && (!list.kind || r.kind === list.kind),
+  { sort: (items, list) => {
+    if (list.sort === 'oldest') return [...items].sort((a, b) => newestFirst(b, a))
+    // 同一台的回報排在一起，同一台裡新的在前
+    if (list.sort === 'machine') return [...items].sort((a, b) => byMachine(a, b) || newestFirst(a, b))
+    // 未處理 → 處理中 → 已完成，同一組裡新的在前
+    if (list.sort === 'open-first') return [...items].sort((a, b) => (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) || newestFirst(a, b))
+    return [...items].sort(newestFirst)
+  } })
+
+// 從設備總覽點「待檢查」「待結案」過來時，網址會帶 ?machine=宿舍・洗衣間・編號：
+// 自動選好那台、沒結案的排最上面
+const route = useRoute()
+function applyMachineFromLink() {
+  if (typeof route.query.machine !== 'string' || !route.query.machine) return
+  activeId.value = null
+  reportList.status = '全部'
+  reportList.kind = ''
+  reportList.machine = route.query.machine
+  reportList.sort = 'open-first'
+}
+applyMachineFromLink()
+watch(() => route.query.machine, applyMachineFromLink)
+
+// 從宿舍統計點「未處理／處理中／已完成」卡片過來時，網址會帶 ?status=處理中：直接選好那個狀態
+function applyStatusFromLink() {
+  const status = route.query.status
+  if (typeof status !== 'string' || !statusList.includes(status)) return
+  activeId.value = null
+  reportList.status = status
+  reportList.machine = ''
+  reportList.kind = ''
+}
+applyStatusFromLink()
+watch(() => route.query.status, applyStatusFromLink)
+
+// 機台下拉選單：只列有回報的機台，附上「目前狀態按鈕」底下的筆數，一眼看出哪台最多人回報
+const machineOptions = computed(() => {
+  const groups = new Map()
+  for (const r of [...reportsStore.reports].sort(byMachine)) {
+    const key = machineKey(r)
+    if (!groups.has(key)) groups.set(key, { key, label: `${r.dorm}・${r.room} ${r.machine}`, count: 0 })
+    if (reportList.status === '全部' || r.status === reportList.status) groups.get(key).count += 1
+  }
+  return [...groups.values()]
 })
 
 // 根據 activeId 找出目前要顯示詳情的那一筆
@@ -36,13 +102,17 @@ function backToList() {
 }
 
 // 按下更新案件時，把表單內容存回 store，回到列表
-function handleUpdate() {
-  reportsStore.updateReport(activeId.value, {
+async function handleUpdate() {
+  updateError.value = ''
+  try {
+    await reportsStore.updateReport(activeId.value, {
     status: formStatus.value,
     note: formNote.value,
-    handler: '陳怡君',
-  })
-  activeId.value = null
+    })
+    activeId.value = null
+  } catch {
+    updateError.value = '更新失敗，請稍後重試'
+  }
 }
 </script>
 
@@ -57,60 +127,80 @@ function handleUpdate() {
         </div>
       </div>
 
-      <div class="filters">
-        <button
-          v-for="s in statusList"
-          :key="s"
-          type="button"
-          class="chip"
-          :class="{ selected: activeStatus === s }"
-          @click="activeStatus = s"
-        >
-          {{ s }}
-        </button>
-      </div>
-
-      <div class="report-list">
-        <article
-          v-for="r in filteredReports"
-          :key="r.id"
-          class="report-card"
-          @click="openDetail(r)"
-        >
-          <div
-            class="report-icon"
-            :class="{
-              pending: r.status === '未處理',
-              running: r.status === '處理中',
-              done: r.status === '已完成',
-            }"
+      <section class="list-panel">
+        <div class="chip-row" role="group" aria-label="案件狀態">
+          <button
+            v-for="st in statusList"
+            :key="st"
+            type="button"
+            class="chip"
+            :class="{ selected: reportList.status === st }"
+            :aria-pressed="reportList.status === st"
+            @click="reportList.status = st"
           >
-            <span class="material-symbols-outlined">
-              {{ r.status === '已完成' ? 'task_alt' : r.status === '處理中' ? 'schedule' : 'warning' }}
-            </span>
-          </div>
-          <div class="report-main">
-            <div class="report-title">
-              <span class="report-kind">{{ r.kind }}</span>
-              <span class="report-machine">{{ r.machine }}</span>
-              <span
-                class="report-state"
-                :class="{
-                  pending: r.status === '未處理',
-                  running: r.status === '處理中',
-                  done: r.status === '已完成',
-                }"
-              >
-                {{ r.status }}
-              </span>
-            </div>
-            <div class="report-meta">{{ r.room }}　・　{{ r.reporter }}　・　{{ r.time }}</div>
-          </div>
-          <span class="material-symbols-outlined chevron">chevron_right</span>
-        </article>
+            {{ st }}
+          </button>
+        </div>
+        <div class="filter-row">
+          <label>機台編號
+            <select v-model="reportList.machine">
+              <option value="">全部機台</option>
+              <option v-for="m in machineOptions" :key="m.key" :value="m.key">{{ m.label }}（{{ m.count }} 筆）</option>
+            </select>
+          </label>
+          <label>問題類型
+            <select v-model="reportList.kind">
+              <option value="">全部類型</option>
+              <option v-for="k in kindList" :key="k" :value="k">{{ k }}</option>
+            </select>
+          </label>
+          <label>排序
+            <select v-model="reportList.sort">
+              <option v-for="o in sortOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </label>
+        </div>
 
-        <p v-if="filteredReports.length === 0" class="empty">目前沒有符合條件的回報案件</p>
-      </div>
+        <p v-if="reportsStore.error" role="alert">{{ reportsStore.error }} <button type="button" @click="reportsStore.loadReports()">重試</button></p>
+        <p v-else-if="reportsStore.loading" role="status">載入回報中…</p>
+        <template v-else>
+          <p class="result-count">共 {{ reportList.filtered.length }} 筆</p>
+          <!-- 列表區固定至少 10 筆的高度，篩選結果變多變少時卡片不會跳動 -->
+          <div class="list-area">
+            <ListEmpty v-if="reportList.filtered.length === 0">目前沒有符合條件的回報案件</ListEmpty>
+            <table v-else class="data-table report-table">
+              <thead>
+                <tr>
+                  <th scope="col">回報時間</th><th scope="col">宿舍・洗衣間</th><th scope="col">機台編號</th><th scope="col">問題類型</th>
+                  <th scope="col">狀態</th><th scope="col">回報人</th><th scope="col"><span class="sr-only">操作</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in reportList.paged" :key="r.id" @click="openDetail(r)">
+                  <td class="col-time"><time :title="r.time">{{ shortTime(r.createdAt) }}</time></td>
+                  <td class="col-place">{{ r.dorm }}・{{ r.room }}</td>
+                  <td class="col-machine">{{ r.machine }}</td>
+                  <td class="col-kind">{{ r.kind }}</td>
+                  <td class="col-status">
+                    <span
+                      class="report-state"
+                      :class="{ pending: r.status === '未處理', running: r.status === '處理中', done: r.status === '已完成' }"
+                    >{{ r.status }}</span>
+                  </td>
+                  <td class="col-reporter" :title="r.reporter">{{ (r.reporter || '').split('@')[0] }}</td>
+                  <td class="col-action">
+                    <!-- 只放 › 圖示：狀態欄已經寫了處理到哪，整列也都可以點，不用再寫「處理／查看」 -->
+                    <button type="button" class="row-action" aria-label="開啟案件" title="開啟案件" @click.stop="openDetail(r)">
+                      <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <ListPager v-model:page="reportList.page" :page-count="reportList.pageCount" label="回報分頁" />
+        </template>
+      </section>
     </template>
 
     <!-- 有選中案件時顯示兩欄詳情 -->
@@ -141,6 +231,8 @@ function handleUpdate() {
             <dd>{{ activeReport.kind }}</dd>
             <dt>原始說明</dt>
             <dd>{{ activeReport.desc }}</dd>
+            <dt v-if="activeReport.hasPhoto">照片</dt>
+            <dd v-if="activeReport.hasPhoto"><img class="report-photo" :src="`/api/reports/${activeReport.id}/photo`" alt="問題回報照片" /></dd>
             <dt>回報時間</dt>
             <dd>{{ activeReport.time }}</dd>
           </dl>
@@ -163,7 +255,8 @@ function handleUpdate() {
               placeholder="填寫檢查結果或處理方式"
             ></textarea>
 
-            <div class="sub">處理人：陳怡君（目前登入的舍監）</div>
+            <div class="sub">處理人：{{ authStore.email }}</div>
+            <p v-if="updateError" role="alert">{{ updateError }}</p>
 
             <div class="btn-row">
               <button class="btn" type="submit">更新案件</button>
@@ -176,6 +269,7 @@ function handleUpdate() {
 </template>
 
 <style scoped>
+.report-photo { display: block; max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 10px; margin-top: 10px; }
 .page-head {
   display: flex;
   align-items: center;
@@ -205,95 +299,52 @@ function handleUpdate() {
   font-size: 14px;
 }
 
-.filters {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-}
-
-.chip {
-  border: 1px solid var(--line);
-  background: #fff;
-  color: #466077;
-  border-radius: 999px;
-  padding: 7px 15px;
-  cursor: pointer;
-  font: inherit;
-}
-
-.chip.selected {
-  background: var(--navy);
-  color: #fff;
-  border-color: var(--navy);
-}
-
-.report-list {
-  display: grid;
-  gap: 12px;
-}
-
-/* 單一筆回報卡片，整張可以點擊 */
-.report-card {
+/* 回報列表外框，跟管理員的列表同一種樣式 */
+.list-panel {
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 13px;
-  padding: 16px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  box-shadow: var(--shadow);
-  cursor: pointer;
-}
-
-.report-card:hover {
-  border-color: #a9c7dc;
-}
-
-/* 左邊狀態圖示圓角方塊 */
-.report-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  background: var(--sky);
-  color: var(--blue);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-
-.report-icon.pending {
-  background: #fff3d8;
-  color: var(--yellow);
-}
-
-.report-icon.running {
-  background: #e7f1fb;
-  color: #286da7;
-}
-
-.report-icon.done {
-  background: #e6f5ef;
-  color: var(--green);
-}
-
-.report-main {
-  flex: 1;
+  border-radius: 14px;
+  padding: 18px;
   min-width: 0;
 }
 
-.report-title {
-  font-weight: 700;
-  color: var(--navy);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 
-.report-meta {
-  font-size: 13px;
-  color: var(--muted);
-  margin-top: 4px;
+/* 列表區至少 10 筆的高度（表頭 + 10 行），沒資料時訊息置中 */
+.list-area { min-height: 588px; display: flex; flex-direction: column; }
+
+/* 回報表格：電腦上一筆一行，整行可以點 */
+.report-table td { vertical-align: middle; white-space: nowrap; }
+.report-table tbody tr { cursor: pointer; }
+.report-table tbody tr:hover td { background: #f5f9fc; }
+.report-table .col-place { white-space: normal; }
+.report-table .col-action { text-align: right; }
+/* 列尾的 › 圖示：平常淡灰，滑到這一列時變深色，提示可以點進去 */
+.row-action { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.row-action .material-symbols-outlined { font-size: 22px; }
+.report-table tbody tr:hover .row-action, .row-action:focus-visible { color: var(--navy); }
+.row-action:hover { background: #e8f1f8; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+
+/* 手機太窄：表頭藏起來，每筆變成三行 */
+@media (max-width: 700px) {
+  .list-area { min-height: 0; } /* 手機不固定：有幾筆就多高，不留空白 */
+  .report-table tr {
+    display: grid;
+    grid-template-columns: auto auto 1fr auto;
+    grid-template-areas: "machine kind status time" "place place place action" "reporter reporter reporter action";
+    gap: 3px 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .report-table tbody tr:hover td { background: transparent; }
+  .report-table .col-machine { grid-area: machine; }
+  .report-table .col-kind { grid-area: kind; }
+  .report-table .col-status { grid-area: status; }
+  .report-table .col-place { grid-area: place; color: var(--muted); font-size: 13px; }
+  .report-table .col-reporter { grid-area: reporter; color: var(--muted); font-size: 13px; }
+  .report-table .col-reporter::before { content: '回報人：'; }
+  .report-table .col-action { grid-area: action; align-self: center; }
 }
 
 /* 狀態小標籤，列表跟詳情頁共用 */
@@ -322,24 +373,15 @@ function handleUpdate() {
   color: var(--green);
 }
 
-.chevron {
-  color: #7890a5;
-}
-
-.empty {
-  text-align: center;
-  color: var(--muted);
-  padding: 30px;
-  background: #fff;
-  border: 1px dashed var(--line);
-  border-radius: 12px;
-}
-
 /* 案件詳情：左右兩欄排版，左邊內容寬一點 */
 .case-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(290px, 0.75fr);
   gap: 18px;
+}
+/* 手機太窄放不下左右兩欄：回報內容在上、處理案件在下（要寫在上面那條後面才蓋得過去） */
+@media (max-width: 700px) {
+  .case-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 .panel {
