@@ -4,6 +4,8 @@ import FloorPlan from '../../components/FloorPlan.vue'
 import MobileFloorOverview from '../../components/MobileFloorOverview.vue'
 import { useMachinesStore } from '../../stores/machines'
 import { useCountdown } from '../../composables/useCountdown'
+import bellOff from '../../assets/bell-off.png'
+import bellOn from '../../assets/bell-on-orange.png'
 
 const machinesStore = useMachinesStore()
 const { now } = useCountdown()
@@ -75,6 +77,11 @@ const floorPlans = computed(() => machinesStore.rooms
              </button>
     </div>
 
+    <div class="bell-legend" aria-label="通知鈴鐺圖示說明">
+      <span><img :src="bellOff" alt="" aria-hidden="true" />未開啟通知</span>
+      <span><img :src="bellOn" alt="" aria-hidden="true" />已開啟通知</span>
+    </div>
+
     <p v-if="machinesStore.error" role="alert">{{ machinesStore.error }} <button type="button" @click="machinesStore.loadMachines()">重試</button></p>
     <p v-if="machinesStore.reminderError" role="alert">{{ machinesStore.reminderError }}</p>
     <p v-if="machinesStore.loading" role="status">載入設備中…</p>
@@ -83,7 +90,7 @@ const floorPlans = computed(() => machinesStore.rooms
         <template #action="{ machine }">
             <button v-if="machine.bell !== null" type="button" class="bell" :class="{ on: machine.bell }"
               :aria-label="machine.bell ? '取消訂閱提醒' : '訂閱提醒'" @click="machinesStore.toggleBell(machine.cycleId)">
-              <span class="material-symbols-outlined">{{ machine.bell ? 'notifications_active' : 'notifications_off' }}</span>
+              <img :src="machine.bell ? bellOn : bellOff" alt="" aria-hidden="true" />
             </button>
         </template>
       </MobileFloorOverview>
@@ -95,7 +102,7 @@ const floorPlans = computed(() => machinesStore.rooms
           <template #action="{ machine }">
             <button v-if="machine.bell !== null" type="button" class="bell" :class="{ on: machine.bell }"
               :aria-label="machine.bell ? '取消訂閱提醒' : '訂閱提醒'" @click="machinesStore.toggleBell(machine.cycleId)">
-              <span class="material-symbols-outlined">{{ machine.bell ? 'notifications_active' : 'notifications_off' }}</span>
+              <img :src="machine.bell ? bellOn : bellOff" alt="" aria-hidden="true" />
             </button>
           </template>
         </FloorPlan>
@@ -149,6 +156,18 @@ const floorPlans = computed(() => machinesStore.rooms
   margin-bottom: 16px;
 }
 
+.bell-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: -4px 0 16px;
+  color: var(--navy);
+  font-size: 15px;
+}
+.bell-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.bell-legend img { width: 38px; height: 38px; object-fit: contain; }
+
 
 
 
@@ -183,21 +202,17 @@ const floorPlans = computed(() => machinesStore.rooms
   font-size: 13px;
   margin-top: 16px;
 }
-/* 鈴鐺按鈕，預設灰色 */
+/* 鈴鐺圖片保留 44px 的點擊範圍。 */
 .bell {
   border: 0;
   background: transparent;
-  color: #7790a5;
   cursor: pointer;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 8px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   display: grid;
   place-items: center;
 }
+.bell img { display: block; width: 44px; height: 44px; object-fit: contain; }
 
-/* 已訂閱狀態下，鈴鐺變成深藍色 */
-.bell.on {
-  color: var(--navy);
-}
 </style>

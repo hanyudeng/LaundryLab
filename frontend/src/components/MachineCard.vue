@@ -1,6 +1,9 @@
 <script setup>
 import { computed } from 'vue'
 import washerWave from '../assets/washer-wave.png'
+import washerOrangeEmpty from '../assets/washer-orange-empty.png'
+import washerBlueHamster from '../assets/washer-blue-hamster.png'
+import hamsterRunning from '../assets/hamster-running.png'
 import { signalTime } from '../utils/signalTime'
 const props = defineProps({
   showSignal: { type: Boolean, default: true },
@@ -33,8 +36,13 @@ const statusClassMap = {
 
 <template>
   <article class="machine-card" :class="{ compact, 'two-tags': showPendingTag }">
-    <div class="washer">
-      <img :src="washerWave" alt="" aria-hidden="true" />
+    <div class="washer" :class="{ spinning: machine.status === '使用中' }">
+      <template v-if="machine.status === '使用中'">
+        <img :src="washerOrangeEmpty" alt="" aria-hidden="true" />
+        <img class="drum" :src="washerOrangeEmpty" alt="" aria-hidden="true" />
+        <img class="hamster" :src="hamsterRunning" alt="" aria-hidden="true" />
+      </template>
+      <img v-else :src="machine.status === '可用' ? washerBlueHamster : washerWave" alt="" aria-hidden="true" />
     </div>
     <div class="machine-info">
       <!-- 只有一個標籤：放在編號旁邊；兩個標籤（舍監的維修中＋待結案）：編號一行、兩個標籤並排放下一行 -->
@@ -66,29 +74,63 @@ const statusClassMap = {
 /* 整張卡片，分成「圖示／文字資訊／插槽」三欄 */
 .machine-card {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) 44px;
+  grid-template-columns: 76px minmax(0, 1fr) 44px;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 16px;
+  border-radius: 16px;
+  padding: 18px;
   box-shadow: var(--shadow);
-  min-height: 112px;
+  min-height: 132px;
 }
 
 /* 左邊洗衣機圖示那一欄 */
 .washer {
   display: grid;
   place-items: center;
+  position: relative;
+  width: 76px;
+  height: 76px;
   color: var(--navy);
 }
 
 .washer img {
   display: block;
-  width: 64px;
-  height: 64px;
+  width: 76px;
+  height: 76px;
   object-fit: contain;
+}
+
+/* 只讓門內的圖層旋轉，機身和門框維持固定。 */
+.washer .drum {
+  position: absolute;
+  clip-path: circle(17% at 47% 57%);
+  transform-origin: 47% 57%;
+  animation: drum-spin 3s linear infinite;
+}
+
+.washer .hamster {
+  position: absolute;
+  width: 27px;
+  height: auto;
+  left: 25px;
+  top: 39px;
+  transform-origin: 50% 75%;
+  animation: hamster-run 0.35s ease-in-out infinite alternate;
+}
+
+@keyframes drum-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes hamster-run {
+  from { transform: translate(-1px, 1px) rotate(-3deg); }
+  to { transform: translate(1px, -1px) rotate(3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .washer .drum, .washer .hamster { animation: none; }
 }
 
 /* 中間文字資訊那一欄：編號和標籤同一行，剩餘時間（學生精簡卡片）放下一行 */
@@ -117,7 +159,7 @@ const statusClassMap = {
 
 /* 機台編號文字，像 A01：字小一點、不要太粗，看起來比較精緻；數字寬度一致比較整齊 */
 .code {
-  font-size: 16px;
+  font-size: 21px;
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: 0.02em;
@@ -128,7 +170,7 @@ const statusClassMap = {
 /* 狀態 badge 的基本樣式，顏色預設是藍色 */
 /* 左右留白收窄一點，兩個標籤並排才放得下 */
 .badge {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 999px;
@@ -143,13 +185,13 @@ const statusClassMap = {
 
 /* 以下四個是依照狀態覆蓋掉 badge 的顏色 */
 .badge.available {
-  background: #e6f5ef;
-  color: var(--green);
+  background: #dcefff;
+  color: #17365d;
 }
 
 .badge.running {
-  background: #e7f1fb;
-  color: #286da7;
+  background: #fff0dc;
+  color: #a84b00;
 }
 
 .badge.pending {
@@ -169,7 +211,7 @@ const statusClassMap = {
 
 /* 底下那行最後訊號（舍監才有）；每張卡片都有這一行，所以高度一樣 */
 .sub {
-  font-size: 13px;
+  font-size: 15px;
   color: var(--muted);
   grid-column: 1 / -1;
   display: grid;
@@ -177,10 +219,10 @@ const statusClassMap = {
 }
 
 .countdown { font-weight: 600; color: var(--navy); }
-.countdown.inline { grid-column: 1 / -1; margin-top: 4px; font-size: 13px; white-space: nowrap; }
+.countdown.inline { grid-column: 1 / -1; margin-top: 4px; font-size: 15px; white-space: nowrap; }
 
 /* 學生平面圖的精簡卡片：卡片窄一點、留白小一點 */
-.machine-card.compact { min-height: 0; padding: 14px 14px; }
+.machine-card.compact { min-height: 120px; padding: 16px; }
 
 .signal { white-space: nowrap; }
 .signal-time { font-variant-numeric: tabular-nums; }

@@ -1,5 +1,5 @@
 <script setup>
-import laundryLogo from '../assets/laundry-logo.png'
+import laundryLogo from '../assets/student-default-avatar.png'
 
 defineProps({
   centered: {
@@ -17,7 +17,7 @@ defineProps({
   <header class="app-header" :class="{ centered }">
     <div class="header-inner" :style="{ maxWidth }">
       <div class="brand-lockup">
-        <img class="brand-logo" :src="laundryLogo" alt="宿舍洗衣服務標誌" width="56" height="56" />
+        <img class="brand-logo" :src="laundryLogo" alt="宿舍洗衣服務標誌：洗衣門裡的小倉鼠" width="56" height="56" />
         <div class="brand-copy">
           <div class="brand">校園生活服務</div>
           <div class="brand-title">宿舍洗衣服務</div>

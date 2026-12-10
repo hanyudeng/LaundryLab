@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue'
 import MachineCard from '../../components/MachineCard.vue'
 import { useMachinesStore } from '../../stores/machines'
 import { useCountdown } from '../../composables/useCountdown'
+import bellOn from '../../assets/bell-on-orange.png'
 
 const machinesStore = useMachinesStore()
 const { now } = useCountdown()
@@ -50,7 +51,7 @@ const subscribedMachines = computed(() => {
       aria-label="取消訂閱提醒"
     @click="machinesStore.toggleBell(m.cycleId)"
     >
-      <span class="material-symbols-outlined">notifications_active</span>
+      <img :src="bellOn" alt="" aria-hidden="true" />
     </button>
   </template>
 </MachineCard>
@@ -87,14 +88,16 @@ const subscribedMachines = computed(() => {
   border: 1px dashed var(--line);
   border-radius: 12px;
 }
-/* 鈴鐺按鈕，這頁都是已訂閱狀態固定深藍色 */
+/* 鈴鐺圖片保留 44px 的點擊範圍。 */
 .bell {
   border: 0;
   background: transparent;
-  color: var(--navy);
   cursor: pointer;
-  padding: 8px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   display: grid;
   place-items: center;
 }
+.bell img { display: block; width: 44px; height: 44px; object-fit: contain; }
 </style>

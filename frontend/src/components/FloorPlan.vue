@@ -16,7 +16,7 @@ const props = defineProps({
 
 // 每一排固定高度，排數規則跟管理員編輯時的小平面圖一樣，高度跟著排數撐開
 // 學生的精簡卡片比較矮，每排也跟著矮一點，平面圖才不會顯得空
-const rowHeight = computed(() => (props.compact ? 150 : 190))
+const rowHeight = computed(() => (props.compact ? 170 : 210))
 const PAD_TOP = 46
 const PAD_BOTTOM = 14
 
@@ -68,6 +68,6 @@ const entranceStyle = computed(() => (['LEFT', 'RIGHT'].includes(props.entranceS
 .entrance.left { left: -3px; top: 43%; height: 70px; border-right: 3px solid #7ea5b8; writing-mode: vertical-rl; padding: 8px 0; }
 .entrance.top { top: -3px; left: 43%; width: 90px; border-bottom: 3px solid #7ea5b8; padding: 5px; }
 .entrance.bottom { bottom: -3px; left: 43%; width: 90px; border-top: 3px solid #7ea5b8; padding: 5px; }
-.machine-slot { position: absolute; transform: translate(-50%, -50%); z-index: 1; width: 270px; }
-.floor-plan.compact .machine-slot { width: 255px; }
+.machine-slot { position: absolute; transform: translate(-50%, -50%); z-index: 1; width: 290px; }
+.floor-plan.compact .machine-slot { width: 280px; }
 </style>

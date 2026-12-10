@@ -3,6 +3,9 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { ref, computed, onMounted } from 'vue'
 import http from '../../api/http'
+import navReminders from '../../assets/nav-reminders-literary.png'
+import defaultAvatar from '../../assets/student-default-avatar.png'
+import logoutIcon from '../../assets/logout-literary.png'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -68,7 +71,7 @@ async function handleLogout() {
 
     <div class="account-card">
       <div class="profile">
-        <div class="avatar"><span class="material-symbols-outlined" aria-hidden="true">person</span></div>
+        <div class="avatar"><img :src="defaultAvatar" alt="學生預設頭像：洗衣機門裡的小倉鼠" /></div>
         <div>
           <strong>{{ authStore.email || '尚未登入' }}</strong>
           <div class="sub">學生帳號</div>
@@ -84,7 +87,7 @@ async function handleLogout() {
         @click="toggleLine"
       >
         <span class="row-label">
-          <span class="material-symbols-outlined row-icon" aria-hidden="true">notifications</span>
+          <img class="row-bell" :src="navReminders" alt="" aria-hidden="true" />
           通知設定
         </span>
         <span class="row-end">
@@ -149,7 +152,7 @@ async function handleLogout() {
 
       <button type="button" class="account-row logout" @click="handleLogout">
         <span class="row-label">
-          <span class="material-symbols-outlined row-icon" aria-hidden="true">logout</span>
+          <img class="row-art" :src="logoutIcon" alt="" aria-hidden="true" />
           登出
         </span>
         <span class="material-symbols-outlined row-chevron" aria-hidden="true">chevron_right</span>
@@ -188,18 +191,18 @@ async function handleLogout() {
   background: var(--sky);
 }
 
-/* 頭像：用人像圖示，不放假的姓氏 */
+/* 沒有上傳照片時顯示洗衣門裡的小倉鼠。 */
 .avatar {
   width: 55px;
   height: 55px;
   border-radius: 50%;
   background: #d7eafa;
-  color: var(--navy);
   display: grid;
   place-items: center;
+  overflow: hidden;
 }
 
-.avatar .material-symbols-outlined { font-size: 30px; }
+.avatar img { display: block; width: 100%; height: 100%; object-fit: contain; }
 
 .profile .sub {
   font-size: 13px;
@@ -237,6 +240,9 @@ async function handleLogout() {
   color: #617f99;
 }
 
+.row-bell { display: block; width: 36px; height: 36px; object-fit: contain; margin: -6px; }
+.row-art { display: block; width: 36px; height: 36px; object-fit: contain; margin: -6px; }
+
 /* 右邊：狀態標籤＋箭頭；展開時箭頭轉向下，跟問題回報展開一樣 */
 .row-end { display: flex; align-items: center; gap: 10px; }
 .row-chevron { color: #6d8498; font-size: 22px; transition: transform 0.2s; }
@@ -244,10 +250,6 @@ async function handleLogout() {
 
 /* 登出那一列文字跟圖示改成紅色，跟其他列區分 */
 .account-row.logout {
-  color: var(--red);
-}
-
-.account-row.logout .row-icon {
   color: var(--red);
 }
 

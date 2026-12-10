@@ -1,12 +1,16 @@
 <script setup>
 import AppHeader from '../components/AppHeader.vue'
+import navEquipment from '../assets/nav-equipment-literary.png'
+import navReminders from '../assets/nav-reminders-literary.png'
+import navReport from '../assets/nav-report-literary.png'
+import navAccount from '../assets/nav-account-literary.png'
 
 // 底部導覽列的 4 個入口
 const navItems = [
-  { to: '/student/equipment', icon: 'local_laundry_service', label: '設備總覽' },
-  { to: '/student/reminders', icon: 'notifications_active', label: '我的提醒' },
-  { to: '/student/reports', icon: 'warning', label: '問題回報' },
-  { to: '/student/account', icon: 'person', label: '個人設定' },
+  { to: '/student/equipment', icon: navEquipment, label: '設備總覽' },
+  { to: '/student/reminders', icon: navReminders, label: '我的提醒' },
+  { to: '/student/reports', icon: navReport, label: '問題回報' },
+  { to: '/student/account', icon: navAccount, label: '個人設定' },
 ]
 </script>
 
@@ -26,7 +30,7 @@ const navItems = [
       class="nav-item"
       active-class="active"
     >
-      <span class="material-symbols-outlined">{{ item.icon }}</span>
+      <img class="nav-icon" :src="item.icon" alt="" aria-hidden="true" />
       <span class="label">{{ item.label }}</span>
     </RouterLink>
   </div>
@@ -85,6 +89,13 @@ const navItems = [
   color: #768b9e;
   text-decoration: none;
   font-size: 12px;
+}
+
+.nav-icon {
+  display: block;
+  width: 45px;
+  height: 45px;
+  object-fit: contain;
 }
 
 /* 目前所在的那一頁，項目會變成這個樣式 */
