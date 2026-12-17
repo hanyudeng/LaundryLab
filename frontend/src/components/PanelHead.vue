@@ -10,7 +10,7 @@ const props = defineProps({
 defineEmits(['refresh'])
 
 const updatedText = computed(() => (props.updatedAt
-  ? props.updatedAt.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
+  ? props.updatedAt.toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false })
   : ''))
 </script>
 

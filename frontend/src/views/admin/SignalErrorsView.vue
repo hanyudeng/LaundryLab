@@ -13,7 +13,8 @@ const monitor = useMonitorStore()
 onMounted(() => monitor.load())
 
 // 這裡是「接收訊號」，不是已經發生的事，所以叫開始訊號而不是開始洗程
-const signalTypeLabels = { START: '開始訊號', COMPLETE: '結束訊號', FAULT: '故障訊號' }
+const signalTypeLabels = { START: '開始訊號', COMPLETE: '結束訊號' }
+const visibleSignals = computed(() => monitor.data.signals.filter(s => s.type !== 'FAULT'))
 const signalReasonLabels = {
   NO_ACTIVE_CYCLE: '目前沒有進行中的洗程，無法結束',
   CYCLE_ALREADY_ACTIVE: '已有進行中的洗程，不能重複開始',
@@ -23,10 +24,10 @@ const signalReasonLabels = {
   MACHINE_IN_MAINTENANCE: '機台維修中，不能開始新洗程',
 }
 const reasonOrder = Object.keys(signalReasonLabels)
-const reasonOptions = computed(() => [...new Set(monitor.data.signals.map(s => s.reason))]
+const reasonOptions = computed(() => [...new Set(visibleSignals.value.map(s => s.reason))]
   .sort((a, b) => (reasonOrder.indexOf(a) + 1 || 99) - (reasonOrder.indexOf(b) + 1 || 99)))
 
-const list = useListFilter(() => monitor.data.signals, { type: '', reason: '' },
+const list = useListFilter(() => visibleSignals.value, { type: '', reason: '' },
   (s, f) => (!f.type || s.type === f.type) && (!f.reason || s.reason === f.reason),
   { timeOf: (s) => s.receivedAt })
 </script>
@@ -54,7 +55,7 @@ const list = useListFilter(() => monitor.data.signals, { type: '', reason: '' },
     <!-- 列表區固定至少 10 筆的高度，篩選結果變多變少時卡片不會跳動 -->
     <div class="list-area signal-list">
       <ListEmpty v-if="list.dateError" error>{{ list.dateError }}</ListEmpty>
-      <ListEmpty v-else-if="!monitor.data.signals.length">目前沒有紀錄</ListEmpty>
+      <ListEmpty v-else-if="!visibleSignals.length">目前沒有紀錄</ListEmpty>
       <ListEmpty v-else-if="!list.filtered.length">沒有符合條件的紀錄</ListEmpty>
       <table v-else class="data-table signal-table">
         <thead>

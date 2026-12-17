@@ -93,7 +93,7 @@ CREATE TABLE machine_signal_log (
   cycle_id BIGINT UNSIGNED NULL,
   signal_type ENUM('START','COMPLETE','FAULT') NOT NULL,
   event_occurred_at DATETIME(3) NULL,
-  received_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  received_at DATETIME(3) NOT NULL DEFAULT (UTC_TIMESTAMP(3)),
   process_status ENUM('ACCEPTED','REJECTED') NOT NULL,
   error_reason VARCHAR(255) NULL,
   INDEX idx_signal_machine_received (machine_id, received_at),

@@ -11,10 +11,8 @@ export const RANGE_OPTIONS = [
 ]
 
 function startOfDay(daysAgo) {
-  const date = new Date()
-  date.setHours(0, 0, 0, 0)
-  date.setDate(date.getDate() - daysAgo)
-  return date
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  return new Date(new Date(`${today}T00:00:00+08:00`).getTime() - daysAgo * 86400000)
 }
 
 // 回傳 [開始, 結束]，null 代表那一邊不限制
@@ -23,7 +21,7 @@ function rangeBounds(range, from, to) {
   if (range === '7d') return [startOfDay(6), null]
   if (range === '30d') return [startOfDay(29), null]
   if (range === 'custom') {
-    return [from ? new Date(`${from}T00:00:00`) : null, to ? new Date(`${to}T23:59:59.999`) : null]
+    return [from ? new Date(`${from}T00:00:00+08:00`) : null, to ? new Date(`${to}T23:59:59.999+08:00`) : null]
   }
   return [null, null]
 }
