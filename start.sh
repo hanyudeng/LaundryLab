@@ -9,6 +9,9 @@ BACKEND_LOG="$RUN_DIR/backend.log"
 FRONTEND_LOG="$RUN_DIR/frontend.log"
 BACKEND_PORT="${BACKEND_PORT:-8080}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
+FRONTEND_HOST="${FRONTEND_HOST:-0.0.0.0}"
+LAN_IP="${LAN_IP:-$(ipconfig getifaddr en0 2>/dev/null || true)}"
+PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-http://${LAN_IP:-127.0.0.1}:$FRONTEND_PORT}"
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-3306}"
 DB_NAME="${DB_NAME:-laundrylab}"
@@ -112,7 +115,7 @@ LINE_BOT_URL="${LINE_BOT_URL:-https://line.me/R/ti/p/%40014utqjn}"
 backend_env=(
   "DB_URL=jdbc:mysql://$DB_HOST:$DB_PORT/$DB_NAME?serverTimezone=UTC"
   "DB_USER=$DB_USER" "DB_PASSWORD=$db_password" "PORT=$BACKEND_PORT"
-  "AUTH_SECURE_COOKIE=false" "PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://127.0.0.1:$FRONTEND_PORT}"
+  "AUTH_SECURE_COOKIE=false" "PUBLIC_BASE_URL=$PUBLIC_BASE_URL"
   "SIGNAL_API_KEY=$SIGNAL_API_KEY" "LINE_BOT_URL=$LINE_BOT_URL"
 )
 smtp_password="${SMTP_PASSWORD:-}"
@@ -164,7 +167,7 @@ if [[ "$code" != "401" && "$code" != "200" ]]; then
 fi
 
 API_PROXY_TARGET="http://127.0.0.1:$BACKEND_PORT" \
-  launch_detached "laundrylab_frontend_${UID}" "$FRONTEND_PID_FILE" "$FRONTEND_LOG" node "$ROOT/frontend/node_modules/vite/bin/vite.js" "$ROOT/frontend" --host 127.0.0.1 --port "$FRONTEND_PORT" --strictPort
+  launch_detached "laundrylab_frontend_${UID}" "$FRONTEND_PID_FILE" "$FRONTEND_LOG" node "$ROOT/frontend/node_modules/vite/bin/vite.js" "$ROOT/frontend" --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" --strictPort
 frontend_pid="$(cat "$FRONTEND_PID_FILE")"
 for _ in {1..20}; do
   if ! kill -0 "$frontend_pid" 2>/dev/null; then
@@ -186,6 +189,7 @@ unset line_token
 
 trap - EXIT
 echo "前端：http://127.0.0.1:$FRONTEND_PORT/"
+echo "組員使用：$PUBLIC_BASE_URL/（需在同一區網）"
 echo "後端：http://127.0.0.1:$BACKEND_PORT/"
 echo "資料庫：${DB_HOST}:${DB_PORT}/${DB_NAME}（${table_count} 張表）"
 echo "停止：./stop.sh"
