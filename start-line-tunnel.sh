@@ -8,12 +8,14 @@ BACKEND_PORT="${BACKEND_PORT:-8080}"
 mkdir -p "$RUN_DIR"
 chmod 700 "$RUN_DIR"
 
+if [[ "${PREPARE_ONLY:-false}" != true ]]; then
+  echo "請使用 ./start-secure.sh 啟動公開 HTTPS 網站。" >&2
+  exit 1
+fi
+
 for command in ngrok python3 screen curl lsof; do
   command -v "$command" >/dev/null || { echo "找不到必要指令：$command" >&2; exit 1; }
 done
-[[ -f "$RUN_DIR/backend.pid" ]] && kill -0 "$(cat "$RUN_DIR/backend.pid")" 2>/dev/null || {
-  echo "請先執行 ./start.sh 啟動後端。" >&2; exit 1;
-}
 if [[ -f "$RUN_DIR/line-gateway.pid" || -f "$RUN_DIR/line-ngrok.pid" ]]; then
   echo "LINE 測試入口已啟動；請先執行 ./stop-line-tunnel.sh。" >&2; exit 1
 fi
@@ -55,9 +57,8 @@ if [[ -z "$url" ]]; then
   echo "無法取得 ngrok HTTPS 網址；請查看 $RUN_DIR/line-ngrok.log" >&2
   exit 1
 fi
-python3 "$ROOT/sync-line-webhook.py" "$url/api/line/webhook"
 printf '%s\n' "$url/api/line/webhook" > "$RUN_DIR/line-webhook-url"
 chmod 600 "$RUN_DIR/line-webhook-url"
 trap - EXIT
 echo "LINE Webhook 暫時網址：$url/api/line/webhook"
-echo "此入口只允許簽章有效的 /api/line/webhook POST；停止：./stop-line-tunnel.sh"
+echo "HTTPS 入口：$url/；停止：./stop-line-tunnel.sh"

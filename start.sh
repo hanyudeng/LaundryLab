@@ -9,9 +9,9 @@ BACKEND_LOG="$RUN_DIR/backend.log"
 FRONTEND_LOG="$RUN_DIR/frontend.log"
 BACKEND_PORT="${BACKEND_PORT:-8080}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
-FRONTEND_HOST="${FRONTEND_HOST:-0.0.0.0}"
-LAN_IP="${LAN_IP:-$(ipconfig getifaddr en0 2>/dev/null || true)}"
-PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-http://${LAN_IP:-127.0.0.1}:$FRONTEND_PORT}"
+FRONTEND_HOST="127.0.0.1"
+PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-http://127.0.0.1:$FRONTEND_PORT}"
+AUTH_SECURE_COOKIE="${AUTH_SECURE_COOKIE:-false}"
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-3306}"
 DB_NAME="${DB_NAME:-laundrylab}"
@@ -115,7 +115,8 @@ LINE_BOT_URL="${LINE_BOT_URL:-https://line.me/R/ti/p/%40014utqjn}"
 backend_env=(
   "DB_URL=jdbc:mysql://$DB_HOST:$DB_PORT/$DB_NAME?serverTimezone=UTC"
   "DB_USER=$DB_USER" "DB_PASSWORD=$db_password" "PORT=$BACKEND_PORT"
-  "AUTH_SECURE_COOKIE=false" "PUBLIC_BASE_URL=$PUBLIC_BASE_URL"
+  "AUTH_SECURE_COOKIE=$AUTH_SECURE_COOKIE" "PUBLIC_BASE_URL=$PUBLIC_BASE_URL"
+  "SERVER_ADDRESS=127.0.0.1"
   "SIGNAL_API_KEY=$SIGNAL_API_KEY" "LINE_BOT_URL=$LINE_BOT_URL"
 )
 smtp_password="${SMTP_PASSWORD:-}"
@@ -181,15 +182,19 @@ if [[ "$code" != "200" ]]; then
   echo "前端未在期限內就緒，請查看 $FRONTEND_LOG" >&2; exit 1
 fi
 
-if [[ "$line_configured" == true ]]; then
-  LINE_CHANNEL_ID="$LINE_CHANNEL_ID" LINE_TOKEN_KEYCHAIN_SERVICE="$LINE_TOKEN_KEYCHAIN_SERVICE" LINE_CHANNEL_ACCESS_TOKEN="$line_token" \
-    "$ROOT/start-line-tunnel.sh" || echo "LINE Webhook 測試入口啟動失敗；網站仍可使用，請檢查網路後重試入口。" >&2
+if [[ "$line_configured" == true && "$PUBLIC_BASE_URL" == https://* ]]; then
+  if [[ -s "$RUN_DIR/line-webhook-url" ]]; then
+    python3 "$ROOT/sync-line-webhook.py" "$(< "$RUN_DIR/line-webhook-url")" || echo "LINE Webhook 同步失敗。" >&2
+  fi
 fi
 unset line_token
 
 trap - EXIT
-echo "前端：http://127.0.0.1:$FRONTEND_PORT/"
-echo "組員使用：$PUBLIC_BASE_URL/（需在同一區網）"
+if [[ "$PUBLIC_BASE_URL" == https://* ]]; then
+  echo "組員使用：$PUBLIC_BASE_URL/"
+else
+  echo "本機開發：http://127.0.0.1:$FRONTEND_PORT/"
+fi
 echo "後端：http://127.0.0.1:$BACKEND_PORT/"
 echo "資料庫：${DB_HOST}:${DB_PORT}/${DB_NAME}（${table_count} 張表）"
 echo "停止：./stop.sh"
